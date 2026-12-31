@@ -1,0 +1,25 @@
+{
+  "name": "Nhịp Sống — Quản Lý Cá Nhân",
+  "short_name": "Nhịp Sống",
+  "description": "Ứng dụng quản lý cá nhân lấy Lịch làm trung tâm: việc cần làm, học tập, kế hoạch 12 tuần, dinh dưỡng, thiền và chi tiêu.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f8f8f6",
+  "theme_color": "#2f6f5e",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

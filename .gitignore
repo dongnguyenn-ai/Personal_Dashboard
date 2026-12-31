@@ -1,0 +1,25 @@
+# Phụ thuộc
+/node_modules
+/.pnp
+.pnp.*
+
+# Build & Kiểm thử
+/.next/
+/out/
+/build
+/coverage
+
+# Biến môi trường & Khóa bí mật (TUYỆT ĐỐI KHÔNG ĐẨY LÊN GIT)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Nhật ký & Hệ điều hành
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+next-env.d.ts
+*.tsbuildinfo

@@ -1,0 +1,168 @@
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+import type { EventType } from '@/types/database';
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+export function generateId(prefix = 'id'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function formatCurrencyVND(amount: number): string {
+  return `${Math.round(amount).toLocaleString('vi-VN')} đ`;
+}
+
+export function formatLocalDateStr(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatTimeHHMM(dateOrIso: Date | string): string {
+  const d = typeof dateOrIso === 'string' ? new Date(dateOrIso) : dateOrIso;
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function toLocalDateTimeInputValue(iso: string): string {
+  const d = new Date(iso);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day}T${hh}:${mm}`;
+}
+
+export function fromLocalDateTimeInputValue(value: string): string {
+  return new Date(value).toISOString();
+}
+
+export const EVENT_TYPE_CONFIG: Record<
+  EventType,
+  {
+    label: string;
+    defaultMinutes: number;
+    hasCost: boolean;
+    cardClass: string;
+    dotClass: string;
+    hex: string;
+  }
+> = {
+  meditation: {
+    label: 'Tập thiền',
+    defaultMinutes: 10,
+    hasCost: false,
+    cardClass:
+      'bg-[#E6F2EE] border-[#B8D9CE] text-[#1E4A3E] dark:bg-[#193029] dark:border-[#2B5448] dark:text-[#CBE6DC]',
+    dotClass: 'bg-[#3D8B74]',
+    hex: '#3D8B74',
+  },
+  workout: {
+    label: 'Tập thể dục',
+    defaultMinutes: 60,
+    hasCost: true,
+    cardClass:
+      'bg-[#FCEEE4] border-[#F0CFB6] text-[#6B3716] dark:bg-[#352218] dark:border-[#5B3A28] dark:text-[#F5D8C2]',
+    dotClass: 'bg-[#D97736]',
+    hex: '#D97736',
+  },
+  meal: {
+    label: 'Bữa ăn',
+    defaultMinutes: 30,
+    hasCost: true,
+    cardClass:
+      'bg-[#FDF6DD] border-[#EEDB9B] text-[#5D460B] dark:bg-[#332A12] dark:border-[#574820] dark:text-[#F3E2AD]',
+    dotClass: 'bg-[#D4A017]',
+    hex: '#D4A017',
+  },
+  fixed_schedule: {
+    label: 'Lịch học / làm cố định',
+    defaultMinutes: 90,
+    hasCost: true,
+    cardClass:
+      'bg-[#E8F0FA] border-[#C1D5F0] text-[#1E3A5F] dark:bg-[#1A283A] dark:border-[#2D4663] dark:text-[#C8DBF2]',
+    dotClass: 'bg-[#3B73B9]',
+    hex: '#3B73B9',
+  },
+  self_study: {
+    label: 'Thời gian tự học',
+    defaultMinutes: 60,
+    hasCost: true,
+    cardClass:
+      'bg-[#F0EBFA] border-[#D3C5EE] text-[#3B2667] dark:bg-[#271F3A] dark:border-[#423561] dark:text-[#DACFF2]',
+    dotClass: 'bg-[#7C5AC2]',
+    hex: '#7C5AC2',
+  },
+  sleep: {
+    label: 'Giấc ngủ',
+    defaultMinutes: 450,
+    hasCost: false,
+    cardClass:
+      'bg-[#EAECEF] border-[#CFD5DD] text-[#334155] dark:bg-[#212730] dark:border-[#3A4352] dark:text-[#D5DCE6]',
+    dotClass: 'bg-[#64748B]',
+    hex: '#64748B',
+  },
+};
+
+export const WORKOUT_SPORT_PRESETS = [
+  'Bóng rổ',
+  'Tập gym',
+  'Chạy bộ',
+  'Đánh cầu lông',
+  'Bơi lội',
+  'Đạp xe',
+  'Yoga',
+];
+
+/**
+ * Nén ảnh ở phía trình duyệt để tiết kiệm dung lượng bộ nhớ và gửi Gemini AI nhanh hơn.
+ */
+export async function compressImageToDataUrl(
+  file: File,
+  maxDimension = 1024,
+  quality = 0.78
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Tệp không phải hình ảnh hợp lệ'));
+      img.onload = () => {
+        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Kiểm tra đường dẫn tệp bên ngoài có phải http/https an toàn hay không.
+ */
+export function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
