@@ -16,6 +16,7 @@ import {
   Moon,
   Pause,
   Play,
+  RefreshCw,
   Settings,
   Sun,
   Target,
@@ -63,6 +64,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
   const {
     storageMode,
+    isSyncing,
+    syncNow,
     userEmail,
     toasts,
     dismissToast,
@@ -98,12 +101,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#2f6f5e] text-white shadow-sm">
             <Calendar className="h-4 w-4" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-semibold">Nhịp Sống</div>
             <div className="truncate text-[11px] text-[var(--text-muted)]">
               {storageMode === 'supabase' ? 'Đã kết nối đám mây' : 'Chế độ lưu cục bộ'}
             </div>
           </div>
+          {storageMode === 'supabase' && (
+            <button
+              type="button"
+              onClick={() => void syncNow()}
+              title="Đồng bộ ngay từ đám mây"
+              aria-label="Đồng bộ ngay"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--accent)]"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isSyncing && 'animate-spin text-[var(--accent)]')} />
+            </button>
+          )}
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3">

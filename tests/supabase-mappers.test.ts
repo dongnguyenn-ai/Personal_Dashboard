@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildEventMetadata,
   buildSupabaseDefaultHabits,
   isUuid,
   mapPageBackgroundRowsToRecord,
   normalizeCalendarEventRow,
+  normalizeTransactionRow,
+  normalizeWaterLogRow,
+  toUuidOrNull,
 } from '@/lib/supabase/mappers';
-import type { CalendarEvent } from '@/types/database';
+import type { CalendarEvent, Transaction, WaterLog } from '@/types/database';
 
 describe('Bộ chuyển đổi dữ liệu đồng bộ Supabase', () => {
-  it('nhận diện đúng định dạng UUID', () => {
+  it('nhận diện đúng định dạng UUID và lọc khóa ngoại', () => {
     expect(isUuid('550e8400-e29b-41d4-a716-446655440000')).toBe(true);
     expect(isUuid('habit-water')).toBe(false);
     expect(isUuid('ev-med-today')).toBe(false);
     expect(isUuid(null)).toBe(false);
+    expect(toUuidOrNull('550e8400-e29b-41d4-a716-446655440000')).toBe(
+      '550e8400-e29b-41d4-a716-446655440000'
+    );
+    expect(toUuidOrNull('fcat-food')).toBeNull();
   });
 
   it('chuyển đổi bảng page_backgrounds và kẹp độ phủ vào khoảng [0.35, 0.9]', () => {
@@ -49,24 +57,71 @@ describe('Bộ chuyển đổi dữ liệu đồng bộ Supabase', () => {
     });
   });
 
-  it('chuẩn hóa icon, color và mảng reminders của sự kiện Lịch', () => {
+  it('chuẩn hóa icon, color, reminders và metadata (ngủ/ăn/tập/task liên kết)', () => {
     const raw = {
       id: '550e8400-e29b-41d4-a716-446655440000',
-      title: 'Học bài',
-      event_type: 'self_study',
-      start_at: '2027-01-01T08:00:00.000Z',
-      end_at: '2027-01-01T09:00:00.000Z',
+      title: 'Ngủ đêm',
+      event_type: 'sleep',
+      start_at: '2027-01-01T16:00:00.000Z',
+      end_at: '2027-01-02T00:00:00.000Z',
       journal_note: '',
-      cost_amount: 0,
+      cost_amount: '45000',
       reminders: [10, '60', -5, 'abc'],
+      metadata: {
+        sleep: { wake_date: '2027-01-02', quality_label: 'on_time_enough' },
+        linked_task_ids: ['t-1'],
+      },
       created_at: '',
       updated_at: '',
     } as unknown as CalendarEvent;
 
     const normalized = normalizeCalendarEventRow(raw);
+    expect(normalized.cost_amount).toBe(45000);
     expect(normalized.icon).toBeNull();
     expect(normalized.color).toBeNull();
     expect(normalized.reminders).toEqual([10, 60]);
+    expect(normalized.sleep).toEqual({
+      wake_date: '2027-01-02',
+      quality_label: 'on_time_enough',
+    });
+    expect(normalized.linked_task_ids).toEqual(['t-1']);
+
+    expect(buildEventMetadata(normalized)).toEqual({
+      sleep: { wake_date: '2027-01-02', quality_label: 'on_time_enough' },
+      linked_task_ids: ['t-1'],
+    });
+  });
+
+  it('ép kiểu số cho giao dịch và nước uống từ Postgres numeric', () => {
+    const tx = normalizeTransactionRow({
+      id: '1',
+      type: 'expense',
+      title: 'Phở',
+      amount: '50000',
+      occurred_on: '2027-01-01',
+      category_id: null,
+      note: '',
+      created_at: '',
+      updated_at: '',
+    } as unknown as Transaction);
+    expect(tx.amount).toBe(50000);
+
+    const w = normalizeWaterLogRow({
+      id: '2',
+      log_date: '2027-01-01',
+      drink_type: 'Sữa',
+      volume_ml: '250',
+      calories_kcal: '135.5',
+      sugar_g: '12.2',
+      cost_amount: '15000',
+      note: '',
+      is_ai_estimated: false,
+      created_at: '',
+    } as unknown as WaterLog);
+    expect(w.volume_ml).toBe(250);
+    expect(w.calories_kcal).toBe(135.5);
+    expect(w.sugar_g).toBe(12.2);
+    expect(w.cost_amount).toBe(15000);
   });
 
   it('tạo 3 thói quen mặc định với UUID riêng biệt cho từng tài khoản', () => {

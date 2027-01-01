@@ -1,4 +1,14 @@
-import type { CalendarEvent, Habit, PageBackground } from '@/types/database';
+import type {
+  CalendarEvent,
+  Habit,
+  MealDetails,
+  PageBackground,
+  SleepDetails,
+  Transaction,
+  UserProfile,
+  WaterLog,
+  WorkoutDetails,
+} from '@/types/database';
 import { createDefaultLinkedHabits } from '@/lib/domain/habit-analytics';
 
 const UUID_REGEX =
@@ -6,6 +16,10 @@ const UUID_REGEX =
 
 export function isUuid(value: string | null | undefined): boolean {
   return Boolean(value && UUID_REGEX.test(value));
+}
+
+export function toUuidOrNull(value: string | null | undefined): string | null {
+  return isUuid(value) ? (value as string) : null;
 }
 
 export interface PageBackgroundRow {
@@ -35,17 +49,84 @@ export function mapPageBackgroundRowsToRecord(
   return result;
 }
 
-export function normalizeCalendarEventRow(row: CalendarEvent): CalendarEvent {
+export interface CalendarEventMetadata {
+  meal?: MealDetails;
+  workout?: WorkoutDetails;
+  sleep?: SleepDetails;
+  linked_task_ids?: string[];
+}
+
+export function buildEventMetadata(ev: CalendarEvent): CalendarEventMetadata {
+  const meta: CalendarEventMetadata = {};
+  if (ev.meal) meta.meal = ev.meal;
+  if (ev.workout) meta.workout = ev.workout;
+  if (ev.sleep) meta.sleep = ev.sleep;
+  if (Array.isArray(ev.linked_task_ids) && ev.linked_task_ids.length > 0) {
+    meta.linked_task_ids = ev.linked_task_ids;
+  }
+  return meta;
+}
+
+export function normalizeCalendarEventRow(
+  row: CalendarEvent & { metadata?: CalendarEventMetadata | null }
+): CalendarEvent {
   const reminders = Array.isArray(row.reminders)
     ? row.reminders
         .map((m) => Number(m))
         .filter((m) => Number.isFinite(m) && m >= 0)
     : [];
+  const meta =
+    row.metadata && typeof row.metadata === 'object' ? row.metadata : undefined;
   return {
     ...row,
+    cost_amount: Number(row.cost_amount) || 0,
     icon: row.icon ?? null,
     color: row.color ?? null,
     reminders,
+    meal: row.meal ?? meta?.meal,
+    workout: row.workout ?? meta?.workout,
+    sleep: row.sleep ?? meta?.sleep,
+    linked_task_ids:
+      row.linked_task_ids ??
+      (Array.isArray(meta?.linked_task_ids) ? meta.linked_task_ids : undefined),
+  };
+}
+
+export function normalizeTransactionRow(row: Transaction): Transaction {
+  return {
+    ...row,
+    amount: Number(row.amount) || 0,
+  };
+}
+
+export function normalizeWaterLogRow(row: WaterLog): WaterLog {
+  return {
+    ...row,
+    volume_ml: Number(row.volume_ml) || 0,
+    calories_kcal: Number(row.calories_kcal) || 0,
+    sugar_g: Number(row.sugar_g) || 0,
+    cost_amount: Number(row.cost_amount) || 0,
+  };
+}
+
+export function normalizeProfileRow(
+  base: UserProfile,
+  row: Partial<UserProfile>
+): UserProfile {
+  return {
+    ...base,
+    ...row,
+    daily_water_goal_ml: Number(row.daily_water_goal_ml) || base.daily_water_goal_ml,
+    daily_calorie_goal: Number(row.daily_calorie_goal) || base.daily_calorie_goal,
+    daily_sugar_limit_g: Number(row.daily_sugar_limit_g ?? base.daily_sugar_limit_g),
+    target_sleep_hours: Number(row.target_sleep_hours) || base.target_sleep_hours,
+    stale_task_days: Number(row.stale_task_days) || base.stale_task_days,
+    pomodoro_focus_minutes:
+      Number(row.pomodoro_focus_minutes) || base.pomodoro_focus_minutes,
+    pomodoro_short_break_minutes:
+      Number(row.pomodoro_short_break_minutes) || base.pomodoro_short_break_minutes,
+    pomodoro_long_break_minutes:
+      Number(row.pomodoro_long_break_minutes) || base.pomodoro_long_break_minutes,
   };
 }
 
