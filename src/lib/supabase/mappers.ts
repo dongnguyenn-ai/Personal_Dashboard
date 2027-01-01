@@ -162,3 +162,32 @@ export function buildSupabaseDefaultHabits(generateUuid: () => string): Habit[] 
     id: generateUuid(),
   }));
 }
+
+/**
+ * Tải toàn bộ các dòng từ Supabase qua phân trang range(from, to),
+ * tránh giới hạn mặc định 1.000 dòng mỗi truy vấn của PostgREST.
+ */
+export async function fetchAllPagedRows<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => Promise<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize = 1000,
+  maxPages = 50
+): Promise<{ data: T[] | null; error: { message: string } | null }> {
+  const allRows: T[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const res = await fetchPage(from, to);
+    if (res.error) {
+      return { data: null, error: res.error };
+    }
+    const batch = Array.isArray(res.data) ? res.data : [];
+    allRows.push(...batch);
+    if (batch.length < pageSize) {
+      break;
+    }
+  }
+  return { data: allRows, error: null };
+}

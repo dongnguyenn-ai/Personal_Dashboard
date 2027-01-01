@@ -33,6 +33,7 @@ import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
   buildEventMetadata,
   buildSupabaseDefaultHabits,
+  fetchAllPagedRows,
   isUuid,
   mapPageBackgroundRowsToRecord,
   normalizeCalendarEventRow,
@@ -255,10 +256,31 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           customTypesRes,
         ] = await Promise.all([
           supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
-          supabase.from('calendar_events').select('*').eq('user_id', uid),
-          supabase.from('water_logs').select('*').eq('user_id', uid),
+          fetchAllPagedRows(async (from, to) =>
+            await supabase
+              .from('calendar_events')
+              .select('*')
+              .eq('user_id', uid)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
+          fetchAllPagedRows(async (from, to) =>
+            await supabase
+              .from('water_logs')
+              .select('*')
+              .eq('user_id', uid)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
           supabase.from('transaction_categories').select('*').eq('user_id', uid),
-          supabase.from('transactions').select('*').eq('user_id', uid),
+          fetchAllPagedRows(async (from, to) =>
+            await supabase
+              .from('transactions')
+              .select('*')
+              .eq('user_id', uid)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
           supabase.from('task_categories').select('*').eq('user_id', uid),
           supabase.from('tasks').select('*').eq('user_id', uid),
           supabase.from('courses').select('*').eq('user_id', uid),
@@ -272,7 +294,14 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             .select('*')
             .eq('user_id', uid)
             .order('created_at', { ascending: true }),
-          supabase.from('habit_logs').select('*').eq('user_id', uid),
+          fetchAllPagedRows(async (from, to) =>
+            await supabase
+              .from('habit_logs')
+              .select('*')
+              .eq('user_id', uid)
+              .order('id', { ascending: true })
+              .range(from, to)
+          ),
           supabase.from('page_backgrounds').select('*').eq('user_id', uid),
           supabase.from('custom_event_types').select('*').eq('user_id', uid),
         ]);

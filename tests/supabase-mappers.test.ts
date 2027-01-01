@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEventMetadata,
   buildSupabaseDefaultHabits,
+  fetchAllPagedRows,
   isUuid,
   mapPageBackgroundRowsToRecord,
   normalizeCalendarEventRow,
@@ -139,5 +140,34 @@ describe('Bộ chuyển đổi dữ liệu đồng bộ Supabase', () => {
       'meditation',
       'sleep_early',
     ]);
+  });
+
+  it('tải phân trang fetchAllPagedRows vượt giới hạn 1.000 dòng và báo lỗi đúng', async () => {
+    const partial = await fetchAllPagedRows(
+      async (from, to) => ({ data: [{ id: 1, from, to }], error: null }),
+      1000
+    );
+    expect(partial.error).toBeNull();
+    expect(partial.data).toHaveLength(1);
+
+    const dataset = Array.from({ length: 1017 }, (_, i) => i + 1);
+    const calls: Array<[number, number]> = [];
+    const paged = await fetchAllPagedRows(async (from, to) => {
+      calls.push([from, to]);
+      return { data: dataset.slice(from, to + 1), error: null };
+    }, 1000);
+    expect(paged.error).toBeNull();
+    expect(paged.data).toHaveLength(1017);
+    expect(calls).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+
+    const failed = await fetchAllPagedRows(async (from, to) => {
+      if (from === 0) return { data: dataset.slice(from, to + 1), error: null };
+      return { data: null, error: { message: 'Lỗi mạng trang 2' } };
+    }, 1000);
+    expect(failed.data).toBeNull();
+    expect(failed.error?.message).toBe('Lỗi mạng trang 2');
   });
 });

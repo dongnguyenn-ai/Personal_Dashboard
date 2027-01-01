@@ -113,6 +113,18 @@ export default function FinancePage() {
   };
 
   // Database Tháng (12 dòng / 12 ô)
+  const availableYears = useMemo(() => {
+    const baseYear = new Date().getFullYear();
+    const yearSet = new Set<number>([baseYear - 1, baseYear, baseYear + 1]);
+    for (const tx of transactions) {
+      const y = Number(tx.occurred_on.slice(0, 4));
+      if (Number.isInteger(y) && y >= 2000 && y <= 2100) {
+        yearSet.add(y);
+      }
+    }
+    return Array.from(yearSet).sort((a, b) => a - b);
+  }, [transactions]);
+
   const monthlySummaries = useMemo(
     () => computeMonthlyFinanceSummaries(transactions, selectedYear),
     [transactions, selectedYear]
@@ -288,7 +300,7 @@ export default function FinancePage() {
             aria-label="Chọn năm"
             className="rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium outline-none"
           >
-            {[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map((y) => (
+            {availableYears.map((y) => (
               <option key={y} value={y}>
                 {y}
               </option>
