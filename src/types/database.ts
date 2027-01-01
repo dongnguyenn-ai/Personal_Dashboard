@@ -14,6 +14,40 @@ export type TaskStatus = 'todo' | 'in_progress' | 'done';
 
 export type TaskViewMode = 'all' | 'by_category' | 'overdue' | 'unscheduled' | 'stale';
 
+export type TaskSortOption =
+  | 'priority'
+  | 'due_date_asc'
+  | 'due_date_desc'
+  | 'newest'
+  | 'oldest'
+  | 'title_asc'
+  | 'manual';
+
+export type HabitLinkedSource = 'water_goal' | 'meditation' | 'sleep_early' | null;
+
+export interface Habit {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  weekly_target: number; // 1..7 days/week
+  linked_source?: HabitLinkedSource;
+  created_at: string;
+}
+
+export interface HabitLog {
+  id: string;
+  habit_id: string;
+  log_date: string; // YYYY-MM-DD
+  completed: boolean;
+}
+
+export interface PageBackground {
+  kind: 'image' | 'gradient';
+  value: string;
+  overlayOpacity: number; // 0.35..0.9
+}
+
 export type CourseStatus = 'in_progress' | 'planned' | 'completed';
 
 export type DeadlineKind = 'assignment' | 'exam';
@@ -82,6 +116,9 @@ export interface CalendarEvent {
   end_at: string; // ISO string
   journal_note: string;
   cost_amount: number;
+  icon?: string | null;
+  color?: string | null;
+  reminders?: number[]; // số phút báo trước start_at (tùy ý số lượng)
   course_id?: string | null;
   linked_task_ids?: string[];
   external_source?: string | null;
@@ -143,6 +180,7 @@ export interface Task {
   category_id: string | null;
   priority: TaskPriority;
   status: TaskStatus;
+  sort_order?: number;
   start_date?: string | null; // YYYY-MM-DD
   due_date?: string | null; // YYYY-MM-DD
   scheduled_date?: string | null; // YYYY-MM-DD
@@ -236,5 +274,8 @@ export interface AppSnapshot {
   pomodoroSessions: PomodoroSession[];
   meditationTracks: MeditationTrack[];
   connections: ExternalConnection[];
+  habits: Habit[];
+  habitLogs: HabitLog[];
+  pageBackgrounds: Record<string, PageBackground>;
   isSampleData?: boolean;
 }

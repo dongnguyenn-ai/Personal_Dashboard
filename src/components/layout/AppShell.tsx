@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -9,6 +9,8 @@ import {
   Calendar,
   CheckSquare,
   Droplets,
+  Flame,
+  Image as ImageIcon,
   Leaf,
   LogOut,
   Moon,
@@ -24,11 +26,15 @@ import {
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { usePomodoro } from '@/components/providers/PomodoroProvider';
+import { PageBackgroundControl } from '@/components/layout/PageBackgroundControl';
+import { formatReminderOffset } from '@/lib/domain/calendar-drag';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Lịch trung tâm', shortLabel: 'Lịch', icon: Calendar },
   { href: '/tasks', label: 'Việc cần làm', shortLabel: 'Việc', icon: CheckSquare },
+  { href: '/habits', label: 'Thói quen', shortLabel: 'Thói quen', icon: Flame },
+  { href: '/sleep', label: 'Giấc ngủ', shortLabel: 'Giấc ngủ', icon: Moon },
   { href: '/study', label: 'Học tập', shortLabel: 'Học tập', icon: BookOpen },
   { href: '/planner', label: 'Kế hoạch 12 tuần', shortLabel: '12 tuần', icon: Target },
   { href: '/pomodoro', label: 'Pomodoro', shortLabel: 'Tập trung', icon: Timer },
@@ -39,11 +45,11 @@ const NAV_ITEMS = [
 ];
 
 const MOBILE_NAV = [
-  NAV_ITEMS[0],
-  NAV_ITEMS[1],
-  NAV_ITEMS[5],
-  NAV_ITEMS[7],
-  NAV_ITEMS[8],
+  NAV_ITEMS[0], // Lịch
+  NAV_ITEMS[1], // Việc
+  NAV_ITEMS[2], // Thói quen
+  NAV_ITEMS[9], // Chi tiêu
+  NAV_ITEMS[10], // Cài đặt
 ];
 
 function formatClock(seconds: number): string {
@@ -62,16 +68,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     dismissToast,
     activeReminders,
     dismissReminder,
+    activeEventReminders,
+    dismissEventReminder,
+    pageBackgrounds,
     signOut,
   } = useAppData();
   const pomodoro = usePomodoro();
+  const [bgModalOpen, setBgModalOpen] = useState(false);
 
-  // Trang đăng nhập và trang Thiền dùng khung riêng gọn tối giản
+  // Trang đăng nhập dùng khung riêng gọn tối giản
   if (pathname === '/login') {
     return <div className="min-h-screen bg-[var(--bg)]">{children}</div>;
   }
 
   const isMeditation = pathname === '/meditation';
+  const currentBg = pageBackgrounds[pathname];
+  const overlayRgb = theme === 'dark' ? '18, 21, 20' : '248, 248, 245';
 
   return (
     <div className="flex min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -120,6 +132,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="space-y-2 border-t p-3">
           <button
             type="button"
+            onClick={() => setBgModalOpen(true)}
+            className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
+          >
+            <span>Hình nền trang này</span>
+            <ImageIcon className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={toggleTheme}
             className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
           >
@@ -144,7 +165,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Khu vực nội dung chính */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* Lớp hình nền riêng theo từng trang */}
+        {currentBg && (
+          <div className="pointer-events-none fixed inset-0 z-0 lg:left-60" aria-hidden="true">
+            <div
+              className="h-full w-full bg-cover bg-center transition-all duration-300"
+              style={
+                currentBg.kind === 'image'
+                  ? { backgroundImage: `url(${currentBg.value})` }
+                  : { background: currentBg.value }
+              }
+            />
+            <div
+              className="absolute inset-0 transition-colors duration-300"
+              style={{ backgroundColor: `rgba(${overlayRgb}, ${currentBg.overlayOpacity})` }}
+            />
+          </div>
+        )}
+
         {/* Thanh đầu trang gọn trên di động */}
         <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-[var(--surface)]/95 px-4 py-2.5 backdrop-blur lg:hidden">
           <Link href="/" className="flex items-center gap-2">
@@ -153,26 +192,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <span className="text-sm font-semibold">Nhịp Sống</span>
           </Link>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
+            <Link
+              href="/sleep"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
+              title="Giấc ngủ"
+            >
+              <Moon className="h-4 w-4" />
+            </Link>
             <Link
               href="/study"
               className="rounded-lg px-2 py-1 text-xs text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
             >
               Học tập
             </Link>
-            <Link
-              href="/planner"
-              className="rounded-lg px-2 py-1 text-xs text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
-            >
-              12T
-            </Link>
-            <Link
-              href="/meditation"
+            <button
+              type="button"
+              onClick={() => setBgModalOpen(true)}
               className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
-              title="Tập thiền"
+              title="Đổi hình nền trang"
+              aria-label="Đổi hình nền trang"
             >
-              <Leaf className="h-4 w-4" />
-            </Link>
+              <ImageIcon className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={toggleTheme}
@@ -184,9 +226,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        {/* Dải nhắc sự kiện trên Lịch */}
+        {activeEventReminders.length > 0 && (
+          <div className="relative z-20 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950/60 dark:text-sky-200">
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Nhắc lịch ({formatReminderOffset(activeEventReminders[0].offsetMinutes)}):{' '}
+                  <strong>{activeEventReminders[0].event.title}</strong>
+                  {activeEventReminders.length > 1 && ` (+${activeEventReminders.length - 1} lịch khác)`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissEventReminder(activeEventReminders[0].key)}
+                className="rounded px-2 py-0.5 font-medium underline hover:opacity-80"
+              >
+                Đã xem
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Dải nhắc nhở việc đến hạn */}
         {activeReminders.length > 0 && (
-          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+          <div className="relative z-20 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
             <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Bell className="h-3.5 w-3.5 shrink-0" />
@@ -208,10 +273,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Dải thông báo nhẹ khi đang dùng chế độ cục bộ */}
         {storageMode === 'local' && pathname === '/' && (
-          <div className="border-b bg-[var(--accent-soft)]/70 px-4 py-1.5 text-[11px] text-[var(--accent)]">
+          <div className="relative z-20 border-b bg-[var(--accent-soft)]/80 px-4 py-1.5 text-[11px] text-[var(--accent)]">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
               <span>
-                Đang chạy ở <strong>chế độ lưu cục bộ trên trình duyệt</strong> (kèm dữ liệu mẫu để dùng thử trọn bộ 4 giai đoạn).
+                Đang chạy ở <strong>chế độ lưu cục bộ trên trình duyệt</strong> (kèm dữ liệu mẫu để dùng thử trọn bộ tính năng).
               </span>
               <Link href="/settings" className="font-medium underline">
                 Hướng dẫn kết nối Supabase & AI
@@ -220,8 +285,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="flex-1 pb-20 lg:pb-6">{children}</main>
+        <main className="relative z-10 flex-1 pb-20 lg:pb-6">{children}</main>
       </div>
+
+      <PageBackgroundControl
+        pathname={pathname}
+        open={bgModalOpen}
+        onClose={() => setBgModalOpen(false)}
+      />
 
       {/* Thanh đồng hồ Pomodoro nổi toàn cục khi đang chạy ở trang khác */}
       {(pomodoro.isRunning || pomodoro.secondsLeft < pomodoro.totalSeconds) &&

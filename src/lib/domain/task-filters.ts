@@ -1,4 +1,4 @@
-import type { Task, TaskPriority, TaskViewMode } from '@/types/database';
+import type { Task, TaskPriority, TaskSortOption, TaskViewMode } from '@/types/database';
 
 export interface TaskFilterOptions {
   todayStr: string; // YYYY-MM-DD
@@ -7,6 +7,7 @@ export interface TaskFilterOptions {
   priorityFilter?: TaskPriority | 'all';
   showCompleted?: boolean;
   searchQuery?: string;
+  sortBy?: TaskSortOption;
 }
 
 export const PRIORITY_ORDER: Record<TaskPriority, number> = {
@@ -120,12 +121,48 @@ export function filterAndSortTasks(
     }
   });
 
+  const sortBy: TaskSortOption = options.sortBy ?? 'priority';
+
   return [...filtered].sort((a, b) => {
     // Việc chưa hoàn thành luôn đứng trước việc đã xong
     if (a.status === 'done' && b.status !== 'done') return 1;
     if (a.status !== 'done' && b.status === 'done') return -1;
 
-    // Ưu tiên theo ma trận 4 mức
+    switch (sortBy) {
+      case 'due_date_asc': {
+        if (a.due_date && b.due_date && a.due_date !== b.due_date) {
+          return a.due_date.localeCompare(b.due_date);
+        }
+        if (a.due_date && !b.due_date) return -1;
+        if (!a.due_date && b.due_date) return 1;
+        break;
+      }
+      case 'due_date_desc': {
+        if (a.due_date && b.due_date && a.due_date !== b.due_date) {
+          return b.due_date.localeCompare(a.due_date);
+        }
+        if (a.due_date && !b.due_date) return -1;
+        if (!a.due_date && b.due_date) return 1;
+        break;
+      }
+      case 'newest':
+        return b.created_at.localeCompare(a.created_at);
+      case 'oldest':
+        return a.created_at.localeCompare(b.created_at);
+      case 'title_asc':
+        return a.title.localeCompare(b.title, 'vi');
+      case 'manual': {
+        const orderA = a.sort_order ?? Number.MAX_SAFE_INTEGER;
+        const orderB = b.sort_order ?? Number.MAX_SAFE_INTEGER;
+        if (orderA !== orderB) return orderA - orderB;
+        return b.created_at.localeCompare(a.created_at);
+      }
+      case 'priority':
+      default:
+        break;
+    }
+
+    // Mặc định (hoặc tie-breaker): ưu tiên theo ma trận 4 mức
     const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
     if (pDiff !== 0) return pDiff;
 

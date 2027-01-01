@@ -34,14 +34,14 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
         className={cn(
-          'flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border bg-[var(--surface)] shadow-xl sm:rounded-2xl',
+          'animate-modal-in flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border bg-[var(--surface)] shadow-xl sm:rounded-2xl',
           size === 'sm' && 'sm:max-w-md',
           size === 'md' && 'sm:max-w-xl',
           size === 'lg' && 'sm:max-w-2xl'

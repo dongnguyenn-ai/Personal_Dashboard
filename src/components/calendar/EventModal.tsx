@@ -3,16 +3,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  Bell,
   Camera,
   Check,
   ExternalLink,
   Leaf,
   Loader2,
+  Plus,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useAppData } from '@/components/providers/AppDataProvider';
+import { GOOGLE_EVENT_COLORS, IconPicker } from '@/lib/icons';
+import { REMINDER_PRESETS, formatReminderOffset } from '@/lib/domain/calendar-drag';
 import type {
   CalendarEvent,
   EventType,
@@ -85,6 +90,11 @@ export function EventModal({
   const [costAmount, setCostAmount] = useState(0);
   const [courseId, setCourseId] = useState('');
   const [linkedTaskIds, setLinkedTaskIds] = useState<string[]>([]);
+  const [icon, setIcon] = useState<string | null>(null);
+  const [color, setColor] = useState<string | null>(null);
+  const [reminders, setReminders] = useState<number[]>([]);
+  const [customReminderVal, setCustomReminderVal] = useState(15);
+  const [customReminderUnit, setCustomReminderUnit] = useState<1 | 60 | 1440 | 10080>(1);
 
   // Bữa ăn
   const [mealSlot, setMealSlot] = useState<MealSlot>('lunch');
@@ -123,6 +133,9 @@ export function EventModal({
       setCostAmount(editingEvent.cost_amount || 0);
       setCourseId(editingEvent.course_id || '');
       setLinkedTaskIds(editingEvent.linked_task_ids || []);
+      setIcon(editingEvent.icon ?? null);
+      setColor(editingEvent.color ?? null);
+      setReminders(Array.isArray(editingEvent.reminders) ? [...editingEvent.reminders] : []);
 
       if (editingEvent.meal) {
         setMealSlot(editingEvent.meal.meal_slot);
@@ -184,6 +197,11 @@ export function EventModal({
     setCostAmount(0);
     setCourseId('');
     setLinkedTaskIds([]);
+    setIcon(null);
+    setColor(null);
+    setReminders([]);
+    setCustomReminderVal(15);
+    setCustomReminderUnit(1);
     setMealSlot('lunch');
     setDishName('');
     setMealImage(undefined);
@@ -331,6 +349,22 @@ export function EventModal({
     );
   };
 
+  const addReminder = (minutes: number) => {
+    const clean = Math.max(0, Math.round(minutes));
+    setReminders((prev) =>
+      prev.includes(clean) ? prev : [...prev, clean].sort((a, b) => a - b)
+    );
+  };
+
+  const removeReminder = (minutes: number) => {
+    setReminders((prev) => prev.filter((m) => m !== minutes));
+  };
+
+  const handleAddCustomReminder = () => {
+    if (!Number.isFinite(customReminderVal) || customReminderVal <= 0) return;
+    addReminder(customReminderVal * customReminderUnit);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!startValue || !endValue) return;
@@ -358,6 +392,9 @@ export function EventModal({
       end_at: endIso,
       journal_note: journalNote.trim(),
       cost_amount: finalCost,
+      icon,
+      color,
+      reminders,
       course_id: courseId || null,
       linked_task_ids: eventType === 'self_study' ? linkedTaskIds : undefined,
       meal:
@@ -841,6 +878,147 @@ export function EventModal({
             />
           </div>
         )}
+
+        {/* Tùy biến Google Calendar: Icon, Màu sắc, Thông báo không giới hạn */}
+        <div className="space-y-3 rounded-xl border bg-[var(--surface-muted)]/35 p-3.5">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium">Biểu tượng sự kiện</label>
+            <IconPicker
+              value={icon}
+              onChange={setIcon}
+              allowClear
+              accentColor={color ?? undefined}
+            />
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium">Màu sắc sự kiện</label>
+              {color && (
+                <button
+                  type="button"
+                  onClick={() => setColor(null)}
+                  className="text-[11px] text-[var(--text-muted)] underline hover:text-[var(--text)]"
+                >
+                  Đặt lại mặc định
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {GOOGLE_EVENT_COLORS.map((swatch) => {
+                const active = color?.toLowerCase() === swatch.hex.toLowerCase();
+                return (
+                  <button
+                    key={swatch.hex}
+                    type="button"
+                    onClick={() => setColor(swatch.hex)}
+                    title={swatch.name}
+                    aria-label={swatch.name}
+                    style={{ backgroundColor: swatch.hex }}
+                    className={`flex h-6 w-6 items-center justify-center rounded-full transition hover:scale-110 ${
+                      active ? 'ring-2 ring-offset-2 ring-[var(--text)]' : ''
+                    }`}
+                  >
+                    {active && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
+                  </button>
+                );
+              })}
+              <label
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border bg-[var(--surface)] px-2.5 py-0.5 text-[11px] hover:bg-[var(--surface-muted)]"
+                title="Chọn màu tùy ý"
+              >
+                <input
+                  type="color"
+                  value={color || EVENT_TYPE_CONFIG[eventType].hex}
+                  onChange={(e) => setColor(e.target.value)}
+                  className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                />
+                Tùy chọn
+              </label>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="flex items-center gap-1.5 text-xs font-medium">
+              <Bell className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Thông báo nhắc trước (không giới hạn số lượng)
+            </label>
+
+            <div className="flex flex-wrap gap-1.5">
+              {REMINDER_PRESETS.map((preset) => {
+                const exists = reminders.includes(preset.minutes);
+                return (
+                  <button
+                    key={preset.minutes}
+                    type="button"
+                    onClick={() =>
+                      exists ? removeReminder(preset.minutes) : addReminder(preset.minutes)
+                    }
+                    className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                      exists
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                        : 'bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                  >
+                    {exists ? '✓ ' : '+ '}
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                value={customReminderVal}
+                onChange={(e) => setCustomReminderVal(Math.max(1, Number(e.target.value) || 1))}
+                className="w-20 rounded-lg border bg-[var(--surface)] px-2.5 py-1 text-xs outline-none"
+              />
+              <select
+                value={customReminderUnit}
+                onChange={(e) =>
+                  setCustomReminderUnit(Number(e.target.value) as 1 | 60 | 1440 | 10080)
+                }
+                className="rounded-lg border bg-[var(--surface)] px-2.5 py-1 text-xs outline-none"
+              >
+                <option value={1}>phút</option>
+                <option value={60}>giờ</option>
+                <option value={1440}>ngày</option>
+                <option value={10080}>tuần</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleAddCustomReminder}
+                className="inline-flex items-center gap-1 rounded-lg border bg-[var(--surface)] px-3 py-1 text-xs font-medium hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+              >
+                <Plus className="h-3 w-3" /> Thêm thông báo
+              </button>
+            </div>
+
+            {reminders.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {reminders.map((m) => (
+                  <span
+                    key={m}
+                    className="animate-pop-in inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium shadow-xs ring-1 ring-[var(--border)]"
+                  >
+                    <Bell className="h-2.5 w-2.5 text-[var(--accent)]" />
+                    {formatReminderOffset(m)}
+                    <button
+                      type="button"
+                      onClick={() => removeReminder(m)}
+                      className="ml-0.5 text-[var(--text-muted)] hover:text-rose-600"
+                      aria-label="Xóa thông báo"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* Ghi chú nhật ký */}
         <div>

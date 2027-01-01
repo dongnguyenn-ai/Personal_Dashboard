@@ -63,4 +63,31 @@ describe('Bộ lọc 5 chế độ xem & sắp xếp việc cần làm', () => {
     const staleOnly = filterAndSortTasks(tasks, 'stale', { todayStr: today, staleDays: 14 });
     expect(staleOnly.map((t) => t.id)).toEqual(['stale']);
   });
+
+  it('hỗ trợ sắp xếp theo hạn cuối, tên và thứ tự thủ công', () => {
+    const byDue = filterAndSortTasks(tasks, 'all', {
+      todayStr: today,
+      showCompleted: false,
+      sortBy: 'due_date_asc',
+    });
+    expect(byDue[0].id).toBe('overdue');
+
+    const byTitle = filterAndSortTasks(tasks, 'all', {
+      todayStr: today,
+      showCompleted: false,
+      sortBy: 'title_asc',
+    });
+    expect(byTitle.map((t) => t.id)).toEqual(['unsched', 'overdue', 'stale']);
+
+    const manualTasks: Task[] = [
+      makeTask({ id: 'm1', title: 'A', sort_order: 2 }),
+      makeTask({ id: 'm2', title: 'B', sort_order: 0 }),
+      makeTask({ id: 'm3', title: 'C', sort_order: 1 }),
+    ];
+    const byManual = filterAndSortTasks(manualTasks, 'all', {
+      todayStr: today,
+      sortBy: 'manual',
+    });
+    expect(byManual.map((t) => t.id)).toEqual(['m2', 'm3', 'm1']);
+  });
 });

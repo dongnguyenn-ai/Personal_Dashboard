@@ -1,4 +1,5 @@
-import type { AppSnapshot } from '@/types/database';
+import type { AppSnapshot, SleepQuality } from '@/types/database';
+import { createDefaultLinkedHabits } from '@/lib/domain/habit-analytics';
 import { formatLocalDateStr } from '@/lib/utils';
 
 function makeLocalIso(date: Date, hour: number, minute = 0): string {
@@ -27,6 +28,115 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
   const twentyDaysAgoIso = addDays(now, -20).toISOString();
   const prevMonthStr = formatLocalDateStr(new Date(now.getFullYear(), now.getMonth() - 1, 15));
   const twoMonthsAgoStr = formatLocalDateStr(new Date(now.getFullYear(), now.getMonth() - 2, 18));
+
+  // Dữ liệu mẫu giấc ngủ 12 đêm gần đây (từ ngày -3 đến -14) để dashboard & heatmap trực quan ngay
+  const sleepPattern: Array<{
+    offset: number;
+    bedH: number;
+    bedM: number;
+    wakeH: number;
+    wakeM: number;
+    quality: SleepQuality;
+    note: string;
+  }> = [
+    { offset: 2, bedH: 23, bedM: 15, wakeH: 7, wakeM: 5, quality: 'on_time_enough', note: 'Ngủ ngon, dậy đúng giờ.' },
+    { offset: 3, bedH: 23, bedM: 35, wakeH: 6, wakeM: 20, quality: 'on_time_short', note: 'Dậy sớm ôn bài.' },
+    { offset: 4, bedH: 0, bedM: 20, wakeH: 6, wakeM: 50, quality: 'late_short', note: 'Thức khuya làm bài tập lớn.' },
+    { offset: 5, bedH: 23, bedM: 10, wakeH: 7, wakeM: 0, quality: 'on_time_enough', note: 'Phục hồi năng lượng tốt.' },
+    { offset: 6, bedH: 23, bedM: 25, wakeH: 7, wakeM: 10, quality: 'on_time_enough', note: 'Giấc ngủ sâu.' },
+    { offset: 7, bedH: 0, bedM: 10, wakeH: 8, wakeM: 0, quality: 'late_enough', note: 'Cuối tuần ngủ muộn.' },
+    { offset: 8, bedH: 23, bedM: 20, wakeH: 7, wakeM: 0, quality: 'on_time_enough', note: 'Ổn định.' },
+    { offset: 9, bedH: 23, bedM: 30, wakeH: 7, wakeM: 15, quality: 'on_time_enough', note: 'Tập thiền trước khi ngủ giúp ngủ nhanh.' },
+    { offset: 10, bedH: 0, bedM: 40, wakeH: 7, wakeM: 10, quality: 'late_short', note: 'Xem phim hơi khuya.' },
+    { offset: 11, bedH: 23, bedM: 18, wakeH: 6, wakeM: 30, quality: 'on_time_short', note: 'Thiếu chút giấc nhưng tinh thần ổn.' },
+    { offset: 12, bedH: 23, bedM: 5, wakeH: 7, wakeM: 0, quality: 'on_time_enough', note: 'Ngủ sớm, sáng chạy bộ nhẹ.' },
+    { offset: 13, bedH: 23, bedM: 28, wakeH: 7, wakeM: 5, quality: 'on_time_enough', note: 'Chất lượng tốt.' },
+  ];
+
+  const extraSleepEvents = sleepPattern.map((p) => {
+    const wakeDate = addDays(now, -p.offset);
+    const bedDate = p.bedH >= 12 ? addDays(wakeDate, -1) : wakeDate;
+    const wakeDateStr = formatLocalDateStr(wakeDate);
+    return {
+      id: `ev-sleep-hist-${p.offset}`,
+      title: `Ngủ đêm ${wakeDateStr.slice(8)}/${wakeDateStr.slice(5, 7)}`,
+      event_type: 'sleep' as const,
+      start_at: makeLocalIso(bedDate, p.bedH, p.bedM),
+      end_at: makeLocalIso(wakeDate, p.wakeH, p.wakeM),
+      journal_note: p.note,
+      cost_amount: 0,
+      sleep: { wake_date: wakeDateStr, quality_label: p.quality },
+      created_at: wakeDate.toISOString(),
+      updated_at: wakeDate.toISOString(),
+    };
+  });
+
+  // Giao dịch chi mẫu trong tháng hiện tại (rải đều để thấy đường 50k xanh & 100k đỏ)
+  const extraCurrentMonthExpenses = [
+    { daysAgo: 2, id: 'tx-exp-s1', title: 'Cơm trưa văn phòng', amount: 40000, cat: 'fcat-food' },
+    { daysAgo: 3, id: 'tx-exp-s2', title: 'Ăn sáng + cà phê', amount: 65000, cat: 'fcat-study' },
+    { daysAgo: 4, id: 'tx-exp-s3', title: 'Mua sách tham khảo', amount: 115000, cat: 'fcat-study' },
+    { daysAgo: 5, id: 'tx-exp-s4', title: 'Đi bus & ăn nhẹ', amount: 32000, cat: 'fcat-transport' },
+    { daysAgo: 6, id: 'tx-exp-s5', title: 'Tập gym & nước điện giải', amount: 78000, cat: 'fcat-sport' },
+  ].flatMap((item) => {
+    const dt = addDays(now, -item.daysAgo);
+    if (dt.getMonth() !== now.getMonth() || dt.getFullYear() !== now.getFullYear()) return [];
+    const dateStr = formatLocalDateStr(dt);
+    return [
+      {
+        id: item.id,
+        type: 'expense' as const,
+        title: item.title,
+        amount: item.amount,
+        occurred_on: dateStr,
+        category_id: item.cat,
+        note: 'Dữ liệu mẫu',
+        linked_event_id: null,
+        linked_water_log_id: null,
+        created_at: dt.toISOString(),
+        updated_at: dt.toISOString(),
+      },
+    ];
+  });
+
+  const sampleHabits = [
+    ...createDefaultLinkedHabits(),
+    {
+      id: 'habit-read',
+      name: 'Đọc sách 20 phút',
+      icon: 'book-open',
+      color: '#f59e0b',
+      weekly_target: 5,
+      linked_source: null,
+      created_at: now.toISOString(),
+    },
+    {
+      id: 'habit-workout',
+      name: 'Chạy bộ / Gym',
+      icon: 'dumbbell',
+      color: '#ef4444',
+      weekly_target: 3,
+      linked_source: null,
+      created_at: now.toISOString(),
+    },
+  ];
+
+  const sampleHabitLogs = [
+    { id: 'hl-1', habit_id: 'habit-read', log_date: todayStr, completed: true },
+    { id: 'hl-2', habit_id: 'habit-read', log_date: yesterdayStr, completed: true },
+    { id: 'hl-3', habit_id: 'habit-read', log_date: twoDaysAgoStr, completed: true },
+    { id: 'hl-4', habit_id: 'habit-read', log_date: threeDaysAgoStr, completed: true },
+    { id: 'hl-5', habit_id: 'habit-read', log_date: formatLocalDateStr(addDays(now, -5)), completed: true },
+    { id: 'hl-6', habit_id: 'habit-read', log_date: formatLocalDateStr(addDays(now, -6)), completed: true },
+    { id: 'hl-7', habit_id: 'habit-workout', log_date: todayStr, completed: true },
+    { id: 'hl-8', habit_id: 'habit-workout', log_date: twoDaysAgoStr, completed: true },
+    { id: 'hl-9', habit_id: 'habit-workout', log_date: formatLocalDateStr(addDays(now, -5)), completed: true },
+    { id: 'hl-10', habit_id: 'habit-meditation', log_date: yesterdayStr, completed: true },
+    { id: 'hl-11', habit_id: 'habit-meditation', log_date: twoDaysAgoStr, completed: true },
+    { id: 'hl-12', habit_id: 'habit-meditation', log_date: formatLocalDateStr(addDays(now, -4)), completed: true },
+    { id: 'hl-13', habit_id: 'habit-water', log_date: threeDaysAgoStr, completed: true },
+    { id: 'hl-14', habit_id: 'habit-water', log_date: formatLocalDateStr(addDays(now, -4)), completed: true },
+  ];
 
   return {
     isSampleData: true,
@@ -307,6 +417,8 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
         id: 'ev-med-today',
         title: 'Thiền buổi sáng',
         event_type: 'meditation',
+        icon: 'leaf',
+        reminders: [10],
         start_at: makeLocalIso(now, 7, 15),
         end_at: makeLocalIso(now, 7, 25),
         journal_note: 'Tập trung nhịp thở 4-4-4-4, đầu óc nhẹ hơn.',
@@ -318,6 +430,8 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
         id: 'ev-class-today',
         title: 'Học trên lớp: Xác suất & Thống kê',
         event_type: 'fixed_schedule',
+        icon: 'graduation-cap',
+        reminders: [30, 1440],
         start_at: makeLocalIso(now, 8, 30),
         end_at: makeLocalIso(now, 10, 30),
         journal_note: 'Thầy nhấn mạnh phần kiểm định trung bình hai mẫu.',
@@ -365,6 +479,8 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
         id: 'ev-workout-today',
         title: 'Đánh bóng rổ cùng bạn',
         event_type: 'workout',
+        icon: 'flame',
+        reminders: [60],
         start_at: makeLocalIso(now, 17, 30),
         end_at: makeLocalIso(now, 18, 45),
         journal_note: 'Chơi 3 trận cường độ cao, mồ hôi nhiều.',
@@ -413,6 +529,7 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
         created_at: yesterday.toISOString(),
         updated_at: yesterday.toISOString(),
       },
+      ...extraSleepEvents,
     ],
     waterLogs: [
       {
@@ -620,6 +737,7 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
         created_at: now.toISOString(),
         updated_at: now.toISOString(),
       },
+      ...extraCurrentMonthExpenses,
     ],
     pomodoroSessions: [
       {
@@ -679,5 +797,8 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
         last_synced_at: null,
       },
     ],
+    habits: sampleHabits,
+    habitLogs: sampleHabitLogs,
+    pageBackgrounds: {},
   };
 }

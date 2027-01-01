@@ -10,7 +10,10 @@ import type {
   ExternalProvider,
   Goal12W,
   GoalMilestone,
+  Habit,
+  HabitLog,
   MeditationTrack,
+  PageBackground,
   PomodoroSession,
   Task,
   TaskCategory,
@@ -20,10 +23,19 @@ import type {
   WaterLog,
 } from '@/types/database';
 import { createSeedSnapshot } from '@/lib/data/seed';
+import { getDueEventReminders, type DueEventReminder } from '@/lib/domain/calendar-drag';
 import { computeEventExpenseSync } from '@/lib/domain/finance-sync';
+import { createDefaultLinkedHabits } from '@/lib/domain/habit-analytics';
 import { classifySleepQuality, computeWakeDate } from '@/lib/domain/sleep-classifier';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import {
+  buildSupabaseDefaultHabits,
+  isUuid,
+  mapPageBackgroundRowsToRecord,
+  normalizeCalendarEventRow,
+  type PageBackgroundRow,
+} from '@/lib/supabase/mappers';
 import { formatLocalDateStr, generateId } from '@/lib/utils';
 
 const STORAGE_KEY = 'personal-dashboard-snapshot-v1';
@@ -40,9 +52,11 @@ interface AppDataContextValue extends AppSnapshot {
   userEmail: string | null;
   toasts: ToastMessage[];
   activeReminders: Task[];
+  activeEventReminders: DueEventReminder[];
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
   dismissToast: (id: string) => void;
   dismissReminder: (taskId: string) => void;
+  dismissEventReminder: (key: string) => void;
   // Hồ sơ
   updateProfile: (patch: Partial<UserProfile>) => void;
   // Lịch trung tâm
@@ -68,6 +82,13 @@ interface AppDataContextValue extends AppSnapshot {
   deleteTask: (taskId: string) => void;
   addTaskCategory: (input: Omit<TaskCategory, 'id' | 'is_system'>) => TaskCategory;
   deleteTaskCategory: (catId: string) => void;
+  reorderTasks: (orderedTaskIds: string[]) => void;
+  // Thói quen (Habit Tracker)
+  saveHabit: (input: Omit<Habit, 'id' | 'created_at'> & { id?: string }) => Habit;
+  deleteHabit: (habitId: string) => void;
+  toggleHabitLog: (habitId: string, dateStr: string, nextCompleted: boolean) => void;
+  // Hình nền từng trang
+  setPageBackground: (pathname: string, background: PageBackground | null) => void;
   // Học tập (Giai đoạn 2)
   saveCourse: (input: Omit<Course, 'id'> & { id?: string }) => Course;
   deleteCourse: (courseId: string) => void;
@@ -133,6 +154,9 @@ function emptySnapshot(baseProfile: UserProfile): AppSnapshot {
       { provider: 'strava', status: 'disconnected', external_account_label: '', last_synced_at: null },
       { provider: 'notion', status: 'disconnected', external_account_label: '', last_synced_at: null },
     ],
+    habits: createDefaultLinkedHabits(),
+    habitLogs: [],
+    pageBackgrounds: {},
   };
 }
 
@@ -143,6 +167,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(new Set());
+  const [dismissedEventReminderKeys, setDismissedEventReminderKeys] = useState<Set<string>>(
+    new Set()
+  );
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
     const id = generateId('toast');
@@ -164,9 +192,21 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as AppSnapshot;
+        const parsed = JSON.parse(raw) as Partial<AppSnapshot>;
         if (parsed && parsed.profile && Array.isArray(parsed.events)) {
-          setSnapshot(parsed);
+          setSnapshot((prev) => ({
+            ...prev,
+            ...parsed,
+            habits:
+              Array.isArray(parsed.habits) && parsed.habits.length > 0
+                ? parsed.habits
+                : createDefaultLinkedHabits(),
+            habitLogs: Array.isArray(parsed.habitLogs) ? parsed.habitLogs : [],
+            pageBackgrounds:
+              parsed.pageBackgrounds && typeof parsed.pageBackgrounds === 'object'
+                ? parsed.pageBackgrounds
+                : {},
+          }));
         }
       }
     } catch {
@@ -180,16 +220,64 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           if (!data.user) return;
           setUserEmail(data.user.email ?? null);
           const uid = data.user.id;
-          // Nạp dữ liệu cơ bản từ Supabase nếu bảng đã tồn tại
-          const [profRes, evRes, waterRes, txRes, taskRes, courseRes] = await Promise.all([
+          // Nạp dữ liệu từ Supabase (kèm fallback an toàn nếu chưa chạy migration 0005)
+          const [
+            profRes,
+            evRes,
+            waterRes,
+            txRes,
+            taskRes,
+            courseRes,
+            habitsRes,
+            habitLogsRes,
+            bgRes,
+          ] = await Promise.all([
             supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
             supabase.from('calendar_events').select('*').eq('user_id', uid),
             supabase.from('water_logs').select('*').eq('user_id', uid),
             supabase.from('transactions').select('*').eq('user_id', uid),
             supabase.from('tasks').select('*').eq('user_id', uid),
             supabase.from('courses').select('*').eq('user_id', uid),
+            supabase
+              .from('habits')
+              .select('*')
+              .eq('user_id', uid)
+              .order('created_at', { ascending: true }),
+            supabase.from('habit_logs').select('*').eq('user_id', uid),
+            supabase.from('page_backgrounds').select('*').eq('user_id', uid),
           ]);
           if (profRes.data) {
+            let loadedHabits: Habit[] | undefined;
+            if (!habitsRes.error && Array.isArray(habitsRes.data)) {
+              if (habitsRes.data.length === 0) {
+                loadedHabits = buildSupabaseDefaultHabits(() => generateId('habit'));
+                await supabase.from('habits').upsert(
+                  loadedHabits.map((h) => ({
+                    id: h.id,
+                    user_id: uid,
+                    name: h.name,
+                    icon: h.icon,
+                    color: h.color,
+                    weekly_target: h.weekly_target,
+                    linked_source: h.linked_source ?? null,
+                    created_at: h.created_at,
+                  }))
+                );
+              } else {
+                loadedHabits = habitsRes.data as Habit[];
+              }
+            }
+
+            const loadedHabitLogs =
+              !habitLogsRes.error && Array.isArray(habitLogsRes.data)
+                ? (habitLogsRes.data as HabitLog[])
+                : undefined;
+
+            const loadedBackgrounds =
+              !bgRes.error && Array.isArray(bgRes.data)
+                ? mapPageBackgroundRowsToRecord(bgRes.data as PageBackgroundRow[])
+                : undefined;
+
             setSnapshot((prev) => ({
               ...prev,
               isSampleData: false,
@@ -197,11 +285,16 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
                 ...prev.profile,
                 ...profRes.data,
               },
-              events: (evRes.data as CalendarEvent[]) ?? prev.events,
+              events: Array.isArray(evRes.data)
+                ? (evRes.data as CalendarEvent[]).map(normalizeCalendarEventRow)
+                : prev.events,
               waterLogs: (waterRes.data as WaterLog[]) ?? prev.waterLogs,
               transactions: (txRes.data as Transaction[]) ?? prev.transactions,
               tasks: (taskRes.data as Task[]) ?? prev.tasks,
               courses: (courseRes.data as Course[]) ?? prev.courses,
+              habits: loadedHabits ?? prev.habits,
+              habitLogs: loadedHabitLogs ?? prev.habitLogs,
+              pageBackgrounds: loadedBackgrounds ?? prev.pageBackgrounds,
             }));
           }
         });
@@ -226,16 +319,30 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }
   }, [snapshot, hydrated, pushToast]);
 
-  // Kiểm tra nhắc nhở việc cần làm mỗi 30 giây
+  // Cập nhật mốc thời gian mỗi 30 giây để kiểm tra nhắc việc & nhắc sự kiện
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Kiểm tra nhắc nhở việc cần làm & sự kiện
   const activeReminders = snapshot.tasks.filter((task) => {
     if (task.status === 'done' || !task.remind_at) return false;
     if (dismissedReminderIds.has(task.id)) return false;
-    return new Date(task.remind_at).getTime() <= Date.now();
+    return new Date(task.remind_at).getTime() <= nowTick;
   });
 
+  const activeEventReminders = getDueEventReminders(
+    snapshot.events,
+    nowTick,
+    dismissedEventReminderKeys
+  );
+
   useEffect(() => {
-    if (!hydrated || activeReminders.length === 0) return;
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+    if (!hydrated || typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
+      return;
+    }
+    if (activeReminders.length > 0) {
       const latest = activeReminders[0];
       const notifiedKey = `notified-${latest.id}-${latest.remind_at}`;
       if (!window.sessionStorage.getItem(notifiedKey)) {
@@ -250,10 +357,29 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [hydrated, activeReminders]);
+    if (activeEventReminders.length > 0) {
+      const latestEv = activeEventReminders[0];
+      const evNotifiedKey = `notified-ev-${latestEv.key}`;
+      if (!window.sessionStorage.getItem(evNotifiedKey)) {
+        window.sessionStorage.setItem(evNotifiedKey, '1');
+        try {
+          new Notification('Nhắc lịch — Nhịp Sống', {
+            body: latestEv.event.title,
+            icon: '/icons/icon.svg',
+          });
+        } catch {
+          // Bỏ qua nếu trình duyệt chặn Notification trực tiếp
+        }
+      }
+    }
+  }, [hydrated, activeReminders, activeEventReminders]);
 
   const dismissReminder = useCallback((taskId: string) => {
     setDismissedReminderIds((prev) => new Set(prev).add(taskId));
+  }, []);
+
+  const dismissEventReminder = useCallback((key: string) => {
+    setDismissedEventReminderKeys((prev) => new Set(prev).add(key));
   }, []);
 
   // Đồng bộ nền sang Supabase (nếu đã đăng nhập)
@@ -378,6 +504,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           end_at: saved.end_at,
           journal_note: saved.journal_note,
           cost_amount: saved.cost_amount,
+          icon: saved.icon ?? null,
+          color: saved.color ?? null,
+          reminders: saved.reminders ?? [],
           course_id: saved.course_id || null,
           external_source: saved.external_source || null,
           external_id: saved.external_id || null,
@@ -624,6 +753,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           category_id: saved.category_id || null,
           priority: saved.priority,
           status: saved.status,
+          sort_order: saved.sort_order ?? null,
           start_date: saved.start_date || null,
           due_date: saved.due_date || null,
           scheduled_date: saved.scheduled_date || null,
@@ -640,22 +770,42 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [syncSupabase]
   );
 
-  const toggleTaskDone = useCallback((taskId: string) => {
-    const nowIso = new Date().toISOString();
-    setSnapshot((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === taskId
-          ? {
-              ...t,
-              status: t.status === 'done' ? 'todo' : 'done',
-              completed_at: t.status === 'done' ? null : nowIso,
+  const toggleTaskDone = useCallback(
+    (taskId: string) => {
+      const nowIso = new Date().toISOString();
+      let nextStatus: Task['status'] | null = null;
+      let nextCompletedAt: string | null = null;
+      setSnapshot((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => {
+          if (t.id !== taskId) return t;
+          nextStatus = t.status === 'done' ? 'todo' : 'done';
+          nextCompletedAt = t.status === 'done' ? null : nowIso;
+          return {
+            ...t,
+            status: nextStatus,
+            completed_at: nextCompletedAt,
+            updated_at: nowIso,
+          };
+        }),
+      }));
+      if (isUuid(taskId)) {
+        void syncSupabase(async (supabase, uid) => {
+          if (!nextStatus) return;
+          await supabase
+            .from('tasks')
+            .update({
+              status: nextStatus,
+              completed_at: nextCompletedAt,
               updated_at: nowIso,
-            }
-          : t
-      ),
-    }));
-  }, []);
+            })
+            .eq('id', taskId)
+            .eq('user_id', uid);
+        });
+      }
+    },
+    [syncSupabase]
+  );
 
   const deleteTask = useCallback(
     (taskId: string) => {
@@ -690,6 +840,168 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       tasks: prev.tasks.map((t) => (t.category_id === catId ? { ...t, category_id: null } : t)),
     }));
   }, []);
+
+  const reorderTasks = useCallback(
+    (orderedTaskIds: string[]) => {
+      const orderMap = new Map<string, number>();
+      orderedTaskIds.forEach((id, idx) => orderMap.set(id, idx));
+      setSnapshot((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          orderMap.has(t.id) ? { ...t, sort_order: orderMap.get(t.id) } : t
+        ),
+      }));
+      const uuidEntries = orderedTaskIds
+        .map((id, idx) => ({ id, idx }))
+        .filter((item) => isUuid(item.id));
+      if (uuidEntries.length > 0) {
+        void syncSupabase(async (supabase, uid) => {
+          await Promise.all(
+            uuidEntries.map(({ id, idx }) =>
+              supabase
+                .from('tasks')
+                .update({ sort_order: idx })
+                .eq('id', id)
+                .eq('user_id', uid)
+            )
+          );
+        });
+      }
+    },
+    [syncSupabase]
+  );
+
+  const saveHabit = useCallback(
+    (input: Omit<Habit, 'id' | 'created_at'> & { id?: string }): Habit => {
+      const nowIso = new Date().toISOString();
+      const id = input.id || generateId('habit');
+      let saved!: Habit;
+      setSnapshot((prev) => {
+        const existing = prev.habits.find((h) => h.id === id);
+        saved = {
+          ...input,
+          id,
+          weekly_target: Math.max(1, Math.min(7, Math.round(input.weekly_target) || 7)),
+          created_at: existing?.created_at ?? nowIso,
+        };
+        return {
+          ...prev,
+          habits: existing
+            ? prev.habits.map((h) => (h.id === id ? saved : h))
+            : [...prev.habits, saved],
+        };
+      });
+      if (isUuid(saved.id)) {
+        void syncSupabase(async (supabase, uid) => {
+          await supabase.from('habits').upsert({
+            id: saved.id,
+            user_id: uid,
+            name: saved.name,
+            icon: saved.icon,
+            color: saved.color,
+            weekly_target: saved.weekly_target,
+            linked_source: saved.linked_source ?? null,
+            created_at: saved.created_at,
+          });
+        });
+      }
+      return saved;
+    },
+    [syncSupabase]
+  );
+
+  const deleteHabit = useCallback(
+    (habitId: string) => {
+      setSnapshot((prev) => ({
+        ...prev,
+        habits: prev.habits.filter((h) => h.id !== habitId),
+        habitLogs: prev.habitLogs.filter((l) => l.habit_id !== habitId),
+      }));
+      if (isUuid(habitId)) {
+        void syncSupabase(async (supabase, uid) => {
+          await supabase.from('habits').delete().eq('id', habitId).eq('user_id', uid);
+        });
+      }
+    },
+    [syncSupabase]
+  );
+
+  const toggleHabitLog = useCallback(
+    (habitId: string, dateStr: string, nextCompleted: boolean) => {
+      setSnapshot((prev) => {
+        const existing = prev.habitLogs.find(
+          (l) => l.habit_id === habitId && l.log_date === dateStr
+        );
+        const nextLogs = existing
+          ? prev.habitLogs.map((l) =>
+              l.id === existing.id ? { ...l, completed: nextCompleted } : l
+            )
+          : [
+              ...prev.habitLogs,
+              {
+                id: generateId('hlog'),
+                habit_id: habitId,
+                log_date: dateStr,
+                completed: nextCompleted,
+              },
+            ];
+        return {
+          ...prev,
+          habitLogs: nextLogs,
+        };
+      });
+      if (isUuid(habitId)) {
+        void syncSupabase(async (supabase, uid) => {
+          await supabase.from('habit_logs').upsert(
+            {
+              user_id: uid,
+              habit_id: habitId,
+              log_date: dateStr,
+              completed: nextCompleted,
+            },
+            { onConflict: 'habit_id,log_date' }
+          );
+        });
+      }
+    },
+    [syncSupabase]
+  );
+
+  const setPageBackground = useCallback(
+    (pathname: string, background: PageBackground | null) => {
+      setSnapshot((prev) => {
+        const next = { ...prev.pageBackgrounds };
+        if (background === null) {
+          delete next[pathname];
+        } else {
+          next[pathname] = background;
+        }
+        return { ...prev, pageBackgrounds: next };
+      });
+      void syncSupabase(async (supabase, uid) => {
+        if (background === null) {
+          await supabase
+            .from('page_backgrounds')
+            .delete()
+            .eq('user_id', uid)
+            .eq('pathname', pathname);
+          return;
+        }
+        await supabase.from('page_backgrounds').upsert(
+          {
+            user_id: uid,
+            pathname,
+            kind: background.kind,
+            value: background.value,
+            overlay_opacity: background.overlayOpacity,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,pathname' }
+        );
+      });
+    },
+    [syncSupabase]
+  );
 
   const saveCourse = useCallback((input: Omit<Course, 'id'> & { id?: string }): Course => {
     const id = input.id || generateId('course');
@@ -972,9 +1284,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         userEmail,
         toasts,
         activeReminders,
+        activeEventReminders,
         pushToast,
         dismissToast,
         dismissReminder,
+        dismissEventReminder,
         updateProfile,
         saveEvent,
         deleteEvent,
@@ -989,6 +1303,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         deleteTask,
         addTaskCategory,
         deleteTaskCategory,
+        reorderTasks,
+        saveHabit,
+        deleteHabit,
+        toggleHabitLog,
+        setPageBackground,
         saveCourse,
         deleteCourse,
         saveDeadline,

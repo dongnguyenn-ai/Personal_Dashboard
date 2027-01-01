@@ -1,0 +1,103 @@
+import type { CalendarEvent } from '@/types/database';
+
+export function snapMinutes(minutes: number, step = 15): number {
+  if (step <= 0) return minutes;
+  return Math.round(minutes / step) * step;
+}
+
+/**
+ * Tính lại khoảng thời gian start_at/end_at khi kéo di chuyển hoặc kéo đổi độ dài sự kiện.
+ */
+export function computeDraggedEventRange(
+  startIso: string,
+  endIso: string,
+  mode: 'move' | 'resize',
+  deltaMinutes: number,
+  deltaDays = 0
+): { start_at: string; end_at: string } {
+  const startMs = new Date(startIso).getTime();
+  const endMs = new Date(endIso).getTime();
+  const snappedMins = snapMinutes(deltaMinutes, 15);
+
+  if (mode === 'move') {
+    const shiftMs = (deltaDays * 1440 + snappedMins) * 60_000;
+    return {
+      start_at: new Date(startMs + shiftMs).toISOString(),
+      end_at: new Date(endMs + shiftMs).toISOString(),
+    };
+  }
+
+  const nextEndMs = Math.max(startMs + 15 * 60_000, endMs + snappedMins * 60_000);
+  return {
+    start_at: new Date(startMs).toISOString(),
+    end_at: new Date(nextEndMs).toISOString(),
+  };
+}
+
+export const REMINDER_PRESETS: Array<{ minutes: number; label: string }> = [
+  { minutes: 10, label: '10 phút' },
+  { minutes: 30, label: '30 phút' },
+  { minutes: 60, label: '1 giờ' },
+  { minutes: 1440, label: '1 ngày' },
+  { minutes: 2880, label: '2 ngày' },
+  { minutes: 10080, label: '1 tuần' },
+];
+
+export function formatReminderOffset(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  if (m === 0) return 'Đúng giờ';
+  const parts: string[] = [];
+  let rem = m;
+  const weeks = Math.floor(rem / 10080);
+  if (weeks > 0) {
+    parts.push(`${weeks} tuần`);
+    rem %= 10080;
+  }
+  const days = Math.floor(rem / 1440);
+  if (days > 0) {
+    parts.push(`${days} ngày`);
+    rem %= 1440;
+  }
+  const hours = Math.floor(rem / 60);
+  if (hours > 0) {
+    parts.push(`${hours} giờ`);
+    rem %= 60;
+  }
+  if (rem > 0) {
+    parts.push(`${rem} phút`);
+  }
+  return `Trước ${parts.join(' ')}`;
+}
+
+export interface DueEventReminder {
+  key: string;
+  event: CalendarEvent;
+  offsetMinutes: number;
+  triggerAtMs: number;
+}
+
+/**
+ * Tìm các thông báo sự kiện đã đến giờ nhắc (trong cửa sổ từ lúc kích hoạt đến sau khi bắt đầu 60 phút).
+ */
+export function getDueEventReminders(
+  events: CalendarEvent[],
+  nowMs: number,
+  dismissedKeys: Set<string>
+): DueEventReminder[] {
+  const due: DueEventReminder[] = [];
+  for (const ev of events) {
+    const reminders = ev.reminders;
+    if (!reminders || reminders.length === 0) continue;
+    const startMs = new Date(ev.start_at).getTime();
+    if (Number.isNaN(startMs)) continue;
+    for (const offset of reminders) {
+      const triggerAtMs = startMs - offset * 60_000;
+      const key = `${ev.id}:${offset}:${ev.start_at}`;
+      if (dismissedKeys.has(key)) continue;
+      if (triggerAtMs <= nowMs && nowMs <= startMs + 60 * 60_000) {
+        due.push({ key, event: ev, offsetMinutes: offset, triggerAtMs });
+      }
+    }
+  }
+  return due.sort((a, b) => b.triggerAtMs - a.triggerAtMs);
+}
