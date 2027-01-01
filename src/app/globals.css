@@ -247,6 +247,19 @@ body {
   animation: backdrop-in 0.18s ease-out both;
 }
 
+@keyframes leaf-fall {
+  0%, 100% {
+    transform: translate(0, -1px) rotate(-6deg);
+  }
+  50% {
+    transform: translate(1.2px, 1.8px) rotate(8deg);
+  }
+}
+
+.animate-leaf-fall {
+  animation: leaf-fall 3.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
   .animate-pop-in,
@@ -254,6 +267,7 @@ body {
   .animate-check-pop,
   .animate-backdrop-in,
   .animate-breathe,
+  .animate-leaf-fall,
   .liquid-pill,
   .liquid-fab {
     animation: none !important;

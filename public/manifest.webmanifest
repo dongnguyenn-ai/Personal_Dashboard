@@ -1,12 +1,12 @@
 {
-  "name": "Nhịp Sống — Quản Lý Cá Nhân",
-  "short_name": "Nhịp Sống",
-  "description": "Ứng dụng quản lý cá nhân lấy Lịch làm trung tâm: việc cần làm, học tập, kế hoạch 12 tuần, dinh dưỡng, thiền và chi tiêu.",
+  "name": "LEAF - Work & Life & Passion",
+  "short_name": "LEAF",
+  "description": "LEAF - Work & Life & Passion: quản lý lịch, việc cần làm, thói quen, giấc ngủ, học tập, dinh dưỡng và chi tiêu.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#f8f8f6",
-  "theme_color": "#2f6f5e",
+  "background_color": "#eef2f3",
+  "theme_color": "#1d7a64",
   "lang": "vi",
   "icons": [
     {

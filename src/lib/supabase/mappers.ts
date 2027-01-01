@@ -57,6 +57,7 @@ export interface CalendarEventMetadata {
   linked_task_ids?: string[];
   location?: string;
   recurrence?: EventRecurrence | null;
+  all_day?: boolean;
 }
 
 export function buildEventMetadata(ev: CalendarEvent): CalendarEventMetadata {
@@ -72,6 +73,9 @@ export function buildEventMetadata(ev: CalendarEvent): CalendarEventMetadata {
   }
   if (ev.recurrence && ev.recurrence.frequency !== 'none') {
     meta.recurrence = ev.recurrence;
+  }
+  if (ev.all_day) {
+    meta.all_day = true;
   }
   return meta;
 }
@@ -89,6 +93,7 @@ export function normalizeCalendarEventRow(
   return {
     ...row,
     cost_amount: Number(row.cost_amount) || 0,
+    all_day: row.all_day ?? Boolean(meta?.all_day),
     icon: row.icon ?? null,
     color: row.color ?? null,
     reminders,
@@ -138,6 +143,10 @@ export function normalizeProfileRow(
       Number(row.pomodoro_short_break_minutes) || base.pomodoro_short_break_minutes,
     pomodoro_long_break_minutes:
       Number(row.pomodoro_long_break_minutes) || base.pomodoro_long_break_minutes,
+    event_type_colors:
+      row.event_type_colors && typeof row.event_type_colors === 'object'
+        ? { ...row.event_type_colors }
+        : base.event_type_colors ?? {},
   };
 }
 

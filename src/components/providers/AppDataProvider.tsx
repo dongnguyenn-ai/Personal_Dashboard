@@ -97,9 +97,10 @@ interface AppDataContextValue extends AppSnapshot {
   toggleHabitLog: (habitId: string, dateStr: string, nextCompleted: boolean) => void;
   // Hình nền từng trang
   setPageBackground: (pathname: string, background: PageBackground | null) => void;
-  // Loại sự kiện tùy chỉnh
+  // Loại sự kiện tùy chỉnh & màu mặc định loại sự kiện
   addCustomEventType: (input: Omit<CustomEventType, 'id'>) => CustomEventType;
   deleteCustomEventType: (id: string) => void;
+  setEventTypeColor: (eventType: string, color: string | null) => void;
   // Học tập (Giai đoạn 2)
   saveCourse: (input: Omit<Course, 'id'> & { id?: string }) => Course;
   deleteCourse: (courseId: string) => void;
@@ -516,7 +517,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       if (!window.sessionStorage.getItem(notifiedKey)) {
         window.sessionStorage.setItem(notifiedKey, '1');
         try {
-          new Notification('Nhắc việc — Nhịp Sống', {
+          new Notification('Nhắc việc — LEAF', {
             body: latest.title,
             icon: '/icons/icon.svg',
           });
@@ -531,7 +532,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       if (!window.sessionStorage.getItem(evNotifiedKey)) {
         window.sessionStorage.setItem(evNotifiedKey, '1');
         try {
-          new Notification('Nhắc lịch — Nhịp Sống', {
+          new Notification('Nhắc lịch — LEAF', {
             body: latestEv.event.title,
             icon: '/icons/icon.svg',
           });
@@ -1420,6 +1421,32 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [syncSupabase]
   );
 
+  const setEventTypeColor = useCallback(
+    (eventType: string, color: string | null) => {
+      setSnapshot((prev) => {
+        const nextColors = { ...(prev.profile.event_type_colors ?? {}) };
+        if (!color) delete nextColors[eventType];
+        else nextColors[eventType] = color;
+        void syncSupabase(async (supabase, uid) => {
+          assertOk(
+            await supabase
+              .from('profiles')
+              .update({ event_type_colors: nextColors })
+              .eq('id', uid)
+          );
+        });
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            event_type_colors: nextColors,
+          },
+        };
+      });
+    },
+    [syncSupabase]
+  );
+
   const saveCourse = useCallback(
     (input: Omit<Course, 'id'> & { id?: string }): Course => {
       const id = input.id || generateId('course');
@@ -1915,6 +1942,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         setPageBackground,
         addCustomEventType,
         deleteCustomEventType,
+        setEventTypeColor,
         saveCourse,
         deleteCourse,
         saveDeadline,

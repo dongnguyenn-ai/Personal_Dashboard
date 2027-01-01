@@ -30,6 +30,7 @@ import { useTheme } from '@/components/providers/ThemeProvider';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { usePomodoro } from '@/components/providers/PomodoroProvider';
 import { PageBackgroundControl } from '@/components/layout/PageBackgroundControl';
+import { LeafLogo } from '@/components/ui/LeafLogo';
 import { formatReminderOffset } from '@/lib/domain/calendar-drag';
 import { cn } from '@/lib/utils';
 
@@ -147,16 +148,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link
             href="/"
             className={cn('flex items-center gap-2.5 overflow-hidden', collapsed && 'justify-center')}
-            title="Nhịp Sống"
+            title="LEAF - Work & Life & Passion"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)] text-white shadow-sm">
-              <Calendar className="h-4.5 w-4.5" />
+              <LeafLogo className="h-6 w-6" />
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold">Nhịp Sống</div>
-                <div className="truncate text-[10px] text-[var(--text-muted)]">
-                  {storageMode === 'supabase' ? 'Đã đồng bộ' : 'Cục bộ'}
+                <div className="truncate text-sm font-bold tracking-tight">LEAF</div>
+                <div className="truncate text-[9px] text-[var(--text-muted)]">
+                  Work &amp; Life &amp; Passion
                 </div>
               </div>
             )}
@@ -308,9 +309,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="liquid-glass sticky top-2 z-30 mx-2.5 mt-2 flex items-center justify-between rounded-2xl px-3.5 py-2 lg:hidden">
           <Link href="/" className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[var(--accent)] text-white">
-              <Calendar className="h-3.5 w-3.5" />
+              <LeafLogo className="h-5 w-5" />
             </div>
-            <span className="text-sm font-semibold">Nhịp Sống</span>
+            <div className="leading-tight">
+              <div className="text-xs font-bold tracking-tight">LEAF</div>
+              <div className="text-[9px] text-[var(--text-muted)]">Work &amp; Life &amp; Passion</div>
+            </div>
           </Link>
           <div className="flex items-center gap-1">
             {storageMode === 'supabase' && (

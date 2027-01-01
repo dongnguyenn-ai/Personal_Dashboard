@@ -13,9 +13,9 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: 'Nhịp Sống — Quản Lý Cá Nhân',
+  title: 'LEAF - Work & Life & Passion',
   description:
-    'Ứng dụng quản lý cá nhân lấy Lịch làm trung tâm: việc cần làm, học tập, kế hoạch 12 tuần, dinh dưỡng AI, thiền và chi tiêu.',
+    'LEAF - Work & Life & Passion: không gian quản lý cá nhân lấy Lịch làm trung tâm.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: '/icons/icon.svg',
@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#2f6f5e',
+  themeColor: '#1d7a64',
   width: 'device-width',
   initialScale: 1,
 };

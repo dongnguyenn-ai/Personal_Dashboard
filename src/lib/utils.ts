@@ -51,6 +51,7 @@ export interface ResolvedEventTypeConfig {
   dotClass: string;
   hex: string;
   isCustom?: boolean;
+  hasCustomColor?: boolean;
 }
 
 export const BUILTIN_EVENT_TYPES: BuiltinEventType[] = [
@@ -161,13 +162,20 @@ export const EVENT_TYPE_CONFIG: Record<BuiltinEventType, ResolvedEventTypeConfig
 
 export function getEventTypeConfig(
   eventType: string,
-  customTypes: CustomEventType[] = []
+  customTypes: CustomEventType[] = [],
+  colorOverrides?: Record<string, string>
 ): ResolvedEventTypeConfig {
+  const overrideHex = colorOverrides?.[eventType];
   if (eventType in EVENT_TYPE_CONFIG) {
-    return EVENT_TYPE_CONFIG[eventType as BuiltinEventType];
+    const base = EVENT_TYPE_CONFIG[eventType as BuiltinEventType];
+    if (overrideHex) {
+      return { ...base, hex: overrideHex, hasCustomColor: true };
+    }
+    return base;
   }
   const custom = customTypes.find((c) => c.id === eventType);
   if (custom) {
+    const hex = overrideHex || custom.color || '#6366f1';
     return {
       label: custom.label,
       defaultMinutes: custom.defaultMinutes || 60,
@@ -175,8 +183,9 @@ export function getEventTypeConfig(
       cardClass:
         'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text)]',
       dotClass: 'bg-[var(--accent)]',
-      hex: custom.color || '#6366f1',
+      hex,
       isCustom: true,
+      hasCustomColor: Boolean(overrideHex),
     };
   }
   return {
@@ -186,8 +195,9 @@ export function getEventTypeConfig(
     cardClass:
       'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text)]',
     dotClass: 'bg-[#6366f1]',
-    hex: '#6366f1',
+    hex: overrideHex || '#6366f1',
     isCustom: true,
+    hasCustomColor: Boolean(overrideHex),
   };
 }
 

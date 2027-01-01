@@ -12,12 +12,16 @@ export type BuiltinEventType =
 
 export type EventType = BuiltinEventType | (string & {});
 
-export type RecurrenceFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type RecurrenceFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
 export interface EventRecurrence {
   frequency: RecurrenceFrequency;
   interval?: number;
+  unit?: 'day' | 'week' | 'month' | 'year';
+  weekdays?: number[]; // 0=CN, 1=T2, 2=T3, 3=T4, 4=T5, 5=T6, 6=T7
+  endMode?: 'never' | 'until' | 'count';
   until?: string | null; // YYYY-MM-DD
+  count?: number | null;
 }
 
 export interface CustomEventType {
@@ -97,6 +101,7 @@ export interface UserProfile {
   pomodoro_focus_minutes: number;
   pomodoro_short_break_minutes: number;
   pomodoro_long_break_minutes: number;
+  event_type_colors?: Record<string, string>;
 }
 
 export interface MealDetails {
@@ -138,6 +143,7 @@ export interface CalendarEvent {
   end_at: string; // ISO string
   journal_note: string;
   cost_amount: number;
+  all_day?: boolean;
   location?: string;
   recurrence?: EventRecurrence | null;
   recurrence_master_id?: string; // chỉ dùng cho các lần lặp hiển thị trên lịch

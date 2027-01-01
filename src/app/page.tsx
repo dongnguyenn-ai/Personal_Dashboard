@@ -23,6 +23,7 @@ import {
   Menu,
   Moon,
   Repeat,
+  RotateCcw,
   Sparkles,
   Wallet,
   ZoomIn,
@@ -33,7 +34,10 @@ import { EventModal } from '@/components/calendar/EventModal';
 import { WaterModal } from '@/components/calendar/WaterModal';
 import { LiquidAddButton } from '@/components/ui/LiquidAddButton';
 import { stripNoteFormatting } from '@/components/ui/RichNoteEditor';
-import { computeDraggedEventRange } from '@/lib/domain/calendar-drag';
+import {
+  computeDragCreateRange,
+  computeDraggedEventRange,
+} from '@/lib/domain/calendar-drag';
 import { expandRecurringEventsForRange } from '@/lib/domain/calendar-recurrence';
 import { getContrastTextColor, renderAppIcon } from '@/lib/icons';
 import type { CalendarEvent, EventType, QuickAddType } from '@/types/database';
@@ -77,6 +81,16 @@ interface DragState {
   active: boolean;
 }
 
+interface CreateDragState {
+  day: Date;
+  dayStr: string;
+  pointerId: number;
+  startY: number;
+  anchorMin: number;
+  currentMin: number;
+  active: boolean;
+}
+
 export default function CalendarPage() {
   const {
     events,
@@ -85,6 +99,7 @@ export default function CalendarPage() {
     customEventTypes,
     addWaterLog,
     saveEvent,
+    setEventTypeColor,
     pushToast,
   } = useAppData();
 
@@ -99,11 +114,13 @@ export default function CalendarPage() {
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [createEventType, setCreateEventType] = useState<EventType>('self_study');
   const [createStartIso, setCreateStartIso] = useState<string | undefined>(undefined);
+  const [createEndIso, setCreateEndIso] = useState<string | undefined>(undefined);
 
   const [waterModalOpen, setWaterModalOpen] = useState(false);
   const [waterDefaultDate, setWaterDefaultDate] = useState<string>(formatLocalDateStr());
 
   const [dragState, setDragState] = useState<DragState | null>(null);
+  const [createDrag, setCreateDrag] = useState<CreateDragState | null>(null);
   const suppressClickRef = useRef(false);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -129,7 +146,6 @@ export default function CalendarPage() {
     });
   };
 
-  // Giờ hiện tại chỉ tính phía client để tránh lỗi hydration
   const [nowMinuteOfDay, setNowMinuteOfDay] = useState<number | null>(null);
   useEffect(() => {
     const updateNow = () => {
@@ -141,7 +157,6 @@ export default function CalendarPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Tự cuộn tới 07:00 khi mở lịch tuần/ngày
   useEffect(() => {
     if (viewMode === 'month' || !scrollContainerRef.current) return;
     scrollContainerRef.current.scrollTop = 7 * hourHeight - 16;
@@ -149,6 +164,7 @@ export default function CalendarPage() {
 
   const today = new Date();
   const todayStr = formatLocalDateStr(today);
+  const colorOverrides = profile.event_type_colors;
 
   const allEventTypeIds = useMemo(
     () => [...BUILTIN_EVENT_TYPES, ...customEventTypes.map((c) => c.id)],
@@ -230,7 +246,12 @@ export default function CalendarPage() {
     else setAnchorDate((d) => addMonths(d, direction));
   };
 
-  const openQuickAdd = (type: QuickAddType, startIso?: string, dateStr?: string) => {
+  const openQuickAdd = (
+    type: QuickAddType,
+    startIso?: string,
+    dateStr?: string,
+    endIso?: string
+  ) => {
     setQuickMenuOpen(false);
     if (type === 'water') {
       setWaterDefaultDate(dateStr || formatLocalDateStr(anchorDate));
@@ -240,6 +261,7 @@ export default function CalendarPage() {
     setEditingEvent(null);
     setCreateEventType(type);
     setCreateStartIso(startIso);
+    setCreateEndIso(endIso);
     setEventModalOpen(true);
   };
 
@@ -252,6 +274,7 @@ export default function CalendarPage() {
       ? events.find((item) => item.id === ev.recurrence_master_id) ?? ev
       : ev;
     setEditingEvent(master);
+    setCreateEndIso(undefined);
     setEventModalOpen(true);
   };
 
@@ -285,11 +308,30 @@ export default function CalendarPage() {
         if (disabledTypes.has(ev.event_type)) return false;
         const startStr = formatLocalDateStr(new Date(ev.start_at));
         const endStr = formatLocalDateStr(new Date(ev.end_at));
+        if (ev.all_day) {
+          return startStr <= dayStr && dayStr <= endStr;
+        }
         return startStr === dayStr || (ev.event_type === 'sleep' && endStr === dayStr);
       })
       .sort((a, b) => a.start_at.localeCompare(b.start_at));
   };
 
+  const hasAnyAllDay = useMemo(
+    () =>
+      visibleDays.some((day) =>
+        expandedEvents.some((ev) => {
+          if (!ev.all_day || disabledTypes.has(ev.event_type)) return false;
+          const dayStr = formatLocalDateStr(day);
+          return (
+            formatLocalDateStr(new Date(ev.start_at)) <= dayStr &&
+            dayStr <= formatLocalDateStr(new Date(ev.end_at))
+          );
+        })
+      ),
+    [visibleDays, expandedEvents, disabledTypes]
+  );
+
+  // Kéo di chuyển / đổi thời lượng sự kiện có sẵn
   const beginDrag = (
     e: React.PointerEvent,
     ev: CalendarEvent,
@@ -299,7 +341,8 @@ export default function CalendarPage() {
     e.stopPropagation();
     const gridRect = gridContainerRef.current?.getBoundingClientRect();
     const colCount = viewMode === 'week' ? 7 : 1;
-    const dayColWidth = gridRect ? Math.max(80, (gridRect.width - 56) / colCount) : 140;
+    const gutter = window.innerWidth < 640 ? 30 : 54;
+    const dayColWidth = gridRect ? Math.max(40, (gridRect.width - gutter) / colCount) : 120;
 
     setDragState({
       event: ev,
@@ -376,6 +419,66 @@ export default function CalendarPage() {
     };
   }, [dragState, viewMode, hourHeight, saveEvent, pushToast]);
 
+  // Kéo chuột tạo nhanh sự kiện mới bám mốc 0p / 15p / 30p / 45p (như Google Calendar)
+  const beginCreateOnColumn = (e: React.PointerEvent<HTMLDivElement>, day: Date) => {
+    if (e.button !== 0 || e.pointerType === 'touch') return;
+    if (e.target !== e.currentTarget) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rawMin = ((e.clientY - rect.top) / hourHeight) * 60;
+    const snapped = Math.max(0, Math.min(1425, Math.floor(rawMin / 15) * 15));
+    setCreateDrag({
+      day,
+      dayStr: formatLocalDateStr(day),
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      anchorMin: snapped,
+      currentMin: snapped + 15,
+      active: false,
+    });
+  };
+
+  useEffect(() => {
+    if (!createDrag) return;
+
+    const handleMove = (e: PointerEvent) => {
+      if (e.pointerId !== createDrag.pointerId) return;
+      const dy = e.clientY - createDrag.startY;
+      const moved = createDrag.active || Math.abs(dy) > 6;
+      const currentMin = createDrag.anchorMin + (dy / hourHeight) * 60;
+      if (!moved) return;
+      setCreateDrag((prev) => (prev ? { ...prev, active: true, currentMin } : null));
+    };
+
+    const handleUp = (e: PointerEvent) => {
+      if (e.pointerId !== createDrag.pointerId) return;
+      const range = computeDragCreateRange(
+        createDrag.day,
+        createDrag.anchorMin,
+        createDrag.currentMin,
+        createDrag.active
+      );
+      setCreateDrag(null);
+      openQuickAdd('self_study', range.start_at, createDrag.dayStr, range.end_at);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+    return () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+    };
+  });
+
+  const handleTouchTapColumn = (e: React.MouseEvent<HTMLDivElement>, day: Date) => {
+    if (e.target !== e.currentTarget || createDrag) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const rawMin = ((e.clientY - rect.top) / hourHeight) * 60;
+    const range = computeDragCreateRange(day, rawMin, rawMin, false);
+    openQuickAdd('self_study', range.start_at, formatLocalDateStr(day), range.end_at);
+  };
+
   const headingLabel =
     viewMode === 'month'
       ? format(anchorDate, 'MMMM yyyy', { locale: vi })
@@ -383,11 +486,41 @@ export default function CalendarPage() {
         ? format(anchorDate, 'EEEE, dd/MM/yyyy', { locale: vi })
         : format(anchorDate, 'MMMM yyyy', { locale: vi });
 
+  const renderEventStyle = (ev: CalendarEvent) => {
+    const cfg = getEventTypeConfig(ev.event_type, customEventTypes, colorOverrides);
+    if (ev.color) {
+      return {
+        style: {
+          backgroundColor: ev.color,
+          borderColor: ev.color,
+          color: getContrastTextColor(ev.color),
+        },
+        className: '',
+      };
+    }
+    if (cfg.hasCustomColor || cfg.isCustom) {
+      return {
+        style: {
+          backgroundColor: `${cfg.hex}24`,
+          borderColor: `${cfg.hex}66`,
+          borderLeft: `3px solid ${cfg.hex}`,
+        },
+        className: 'text-[var(--text)]',
+      };
+    }
+    return { style: undefined, className: cfg.cardClass };
+  };
+
+  const weekGridColsClass =
+    viewMode === 'week'
+      ? 'grid-cols-[30px_repeat(7,minmax(0,1fr))] sm:grid-cols-[54px_repeat(7,minmax(0,1fr))]'
+      : 'grid-cols-[40px_1fr] sm:grid-cols-[54px_1fr]';
+
   return (
-    <div className="mx-auto max-w-[1440px] px-3 py-3 sm:px-5 sm:py-4">
+    <div className="mx-auto max-w-[1440px] px-2 py-2.5 sm:px-5 sm:py-4">
       {/* Thanh công cụ */}
-      <div className="animate-fade-up mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="animate-fade-up mb-2.5 flex flex-col gap-2 sm:mb-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
@@ -400,7 +533,7 @@ export default function CalendarPage() {
           <button
             type="button"
             onClick={() => setAnchorDate(new Date())}
-            className="liquid-pill rounded-full border bg-[var(--surface)] px-4 py-1.5 text-xs font-medium"
+            className="liquid-pill rounded-full border bg-[var(--surface)] px-3 py-1 text-xs font-medium sm:px-4 sm:py-1.5"
           >
             Hôm nay
           </button>
@@ -424,7 +557,7 @@ export default function CalendarPage() {
             </button>
           </div>
 
-          <h1 className="text-lg font-semibold capitalize tracking-tight sm:text-xl">
+          <h1 className="text-base font-semibold capitalize tracking-tight sm:text-xl">
             {headingLabel}
           </h1>
           {viewMode === 'week' && (
@@ -434,8 +567,7 @@ export default function CalendarPage() {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Phóng to / thu gọn chiều cao khung giờ */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {viewMode !== 'month' && (
             <div className="flex items-center gap-0.5 rounded-full border bg-[var(--surface)] p-0.5">
               <button
@@ -461,7 +593,7 @@ export default function CalendarPage() {
             </div>
           )}
 
-          <div className="flex items-center gap-2 rounded-full border bg-[var(--surface)] px-3 py-1.5 text-xs">
+          <div className="hidden items-center gap-1.5 rounded-full border bg-[var(--surface)] px-3 py-1.5 text-xs sm:flex">
             <Wallet className="h-3.5 w-3.5 text-amber-600" />
             <Link href="/finance" className="font-semibold hover:underline">
               {formatCurrencyVND(todayExpense)}
@@ -479,7 +611,7 @@ export default function CalendarPage() {
                 type="button"
                 onClick={() => setViewMode(item.id)}
                 className={cn(
-                  'liquid-pill rounded-full px-3.5 py-1 font-medium',
+                  'liquid-pill rounded-full px-3 py-1 font-medium sm:px-3.5',
                   viewMode === item.id
                     ? 'bg-[var(--accent)] text-white shadow-xs'
                     : 'text-[var(--text-muted)] hover:text-[var(--text)]'
@@ -495,7 +627,7 @@ export default function CalendarPage() {
       <div className="flex gap-4">
         {/* Thanh bên trái lịch nhỏ */}
         {sidebarOpen && (
-          <aside className="animate-fade-up hidden w-52 shrink-0 space-y-3 xl:block">
+          <aside className="animate-fade-up hidden w-56 shrink-0 space-y-3 xl:block">
             <div className="relative">
               <LiquidAddButton
                 onClick={() => setQuickMenuOpen((v) => !v)}
@@ -508,7 +640,9 @@ export default function CalendarPage() {
                 <div className="animate-pop-in liquid-glass-strong absolute left-0 top-15 z-40 grid w-64 grid-cols-2 gap-1 rounded-3xl p-2">
                   {QUICK_ADD_ITEMS.map((item) => {
                     const cfg =
-                      item.type === 'water' ? null : getEventTypeConfig(item.type, customEventTypes);
+                      item.type === 'water'
+                        ? null
+                        : getEventTypeConfig(item.type, customEventTypes, colorOverrides);
                     return (
                       <button
                         key={item.type}
@@ -517,10 +651,8 @@ export default function CalendarPage() {
                         className="liquid-pill flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--surface-muted)]"
                       >
                         <span
-                          className={cn(
-                            'h-2 w-2 shrink-0 rounded-full',
-                            item.type === 'water' ? 'bg-sky-500' : cfg?.dotClass
-                          )}
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: item.type === 'water' ? '#0ea5e9' : cfg?.hex }}
                         />
                         <span className="truncate font-medium">{item.label}</span>
                       </button>
@@ -530,7 +662,6 @@ export default function CalendarPage() {
               )}
             </div>
 
-            {/* Lịch tháng thu nhỏ */}
             <div className="rounded-3xl border bg-[var(--surface)] p-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-semibold capitalize">
@@ -585,42 +716,64 @@ export default function CalendarPage() {
               </div>
             </div>
 
-            {/* Bộ lọc loại sự kiện */}
+            {/* Bộ lọc + Đổi màu mặc định cho từng loại sự kiện */}
             <div className="rounded-3xl border bg-[var(--surface)] p-3">
               <div className="mb-2 text-xs font-semibold">Lịch của tôi</div>
               <div className="space-y-1">
                 {allEventTypeIds.map((typeId) => {
-                  const cfg = getEventTypeConfig(typeId, customEventTypes);
+                  const cfg = getEventTypeConfig(typeId, customEventTypes, colorOverrides);
                   const checked = !disabledTypes.has(typeId);
+                  const overridden = Boolean(colorOverrides?.[typeId]);
                   return (
-                    <label
+                    <div
                       key={typeId}
-                      className="flex cursor-pointer items-center gap-2 rounded-xl px-1.5 py-1 text-xs transition hover:bg-[var(--surface-muted)]"
+                      className="flex items-center gap-1.5 rounded-xl px-1 py-1 text-xs transition hover:bg-[var(--surface-muted)]"
                     >
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleEventTypeFilter(typeId)}
+                          className="sr-only"
+                        />
+                        <span
+                          style={{
+                            backgroundColor: checked ? cfg.hex : 'transparent',
+                            borderColor: cfg.hex,
+                          }}
+                          className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border-2 text-[9px] text-white transition"
+                        >
+                          {checked ? '✓' : ''}
+                        </span>
+                        <span
+                          className={cn(
+                            'truncate',
+                            !checked && 'text-[var(--text-muted)] line-through'
+                          )}
+                        >
+                          {cfg.label}
+                        </span>
+                      </label>
+
+                      {overridden && (
+                        <button
+                          type="button"
+                          onClick={() => setEventTypeColor(typeId, null)}
+                          title="Màu mặc định"
+                          className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text)]"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                        </button>
+                      )}
                       <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleEventTypeFilter(typeId)}
-                        className="sr-only"
+                        type="color"
+                        value={cfg.hex}
+                        onChange={(e) => setEventTypeColor(typeId, e.target.value)}
+                        title={`Đổi màu "${cfg.label}"`}
+                        aria-label={`Đổi màu ${cfg.label}`}
+                        className="h-4.5 w-4.5 shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0"
                       />
-                      <span
-                        style={{
-                          backgroundColor: checked ? cfg.hex : 'transparent',
-                          borderColor: cfg.hex,
-                        }}
-                        className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border-2 text-[9px] text-white transition"
-                      >
-                        {checked ? '✓' : ''}
-                      </span>
-                      <span
-                        className={cn(
-                          'truncate',
-                          !checked && 'text-[var(--text-muted)] line-through'
-                        )}
-                      >
-                        {cfg.label}
-                      </span>
-                    </label>
+                    </div>
                   );
                 })}
               </div>
@@ -629,331 +782,409 @@ export default function CalendarPage() {
         )}
 
         {/* Khung lịch chính */}
-        <div className="min-w-0 flex-1 space-y-3">
-          {/* Lọc rút gọn trên màn nhỏ */}
-          <div className="flex flex-wrap gap-1.5 text-[11px] text-[var(--text-muted)] xl:hidden">
+        <div className="min-w-0 flex-1 space-y-2.5 sm:space-y-3">
+          {/* Lọc rút gọn trên màn nhỏ (có thể đổi màu trực tiếp) */}
+          <div className="flex flex-wrap gap-1 text-[10px] text-[var(--text-muted)] sm:gap-1.5 sm:text-[11px] xl:hidden">
             {allEventTypeIds.map((typeId) => {
-              const cfg = getEventTypeConfig(typeId, customEventTypes);
+              const cfg = getEventTypeConfig(typeId, customEventTypes, colorOverrides);
               const disabled = disabledTypes.has(typeId);
               return (
-                <button
+                <div
                   key={typeId}
-                  type="button"
-                  onClick={() => toggleEventTypeFilter(typeId)}
                   className={cn(
-                    'liquid-pill inline-flex items-center gap-1.5 rounded-full border bg-[var(--surface)] px-2.5 py-0.5',
-                    disabled && 'opacity-40 line-through'
+                    'inline-flex items-center gap-1 rounded-full border bg-[var(--surface)] px-2 py-0.5 transition',
+                    disabled && 'opacity-40'
                   )}
                 >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: cfg.hex }}
+                  <input
+                    type="color"
+                    value={cfg.hex}
+                    onChange={(e) => setEventTypeColor(typeId, e.target.value)}
+                    title={`Đổi màu ${cfg.label}`}
+                    className="h-3 w-3 shrink-0 cursor-pointer border-0 bg-transparent p-0"
                   />
-                  {cfg.label}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleEventTypeFilter(typeId)}
+                    className={cn(disabled && 'line-through')}
+                  >
+                    {cfg.label}
+                  </button>
+                </div>
               );
             })}
           </div>
 
-          {/* TUẦN hoặc NGÀY */}
+          {/* TUẦN hoặc NGÀY (vừa khít màn hình điện thoại, KHÔNG cần cuộn ngang) */}
           {(viewMode === 'week' || viewMode === 'day') && (
-            <div className="animate-fade-up overflow-hidden rounded-3xl border bg-[var(--surface)]">
-              <div className="overflow-x-auto">
-                <div className={viewMode === 'week' ? 'min-w-[820px]' : 'w-full'}>
-                  <div
-                    className="grid border-b"
-                    style={{
-                      gridTemplateColumns:
-                        viewMode === 'week' ? '56px repeat(7, minmax(0, 1fr))' : '56px 1fr',
-                    }}
-                  >
-                    <div className="border-r p-2 text-center text-[10px] text-[var(--text-muted)]">
-                      GMT+7
-                    </div>
-                    {visibleDays.map((day) => {
-                      const dayStr = formatLocalDateStr(day);
-                      const isToday = isSameDay(day, today);
-                      const waterTotal = waterByDate.get(dayStr) ?? 0;
-                      const waterPct = Math.min(
-                        100,
-                        Math.round((waterTotal / profile.daily_water_goal_ml) * 100)
-                      );
-                      return (
-                        <div
-                          key={dayStr}
-                          className={cn(
-                            'border-r px-2 py-2.5 last:border-r-0',
-                            isToday && 'bg-[var(--accent-soft)]/45'
-                          )}
-                        >
-                          <div className="flex flex-col items-center">
-                            <span
-                              className={cn(
-                                'text-[10px] font-medium uppercase tracking-wide',
-                                isToday ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
-                              )}
-                            >
+            <div className="animate-fade-up overflow-hidden rounded-2xl border bg-[var(--surface)] sm:rounded-3xl">
+              <div className="w-full">
+                {/* Hàng tiêu đề ngày */}
+                <div className={cn('grid border-b', weekGridColsClass)}>
+                  <div className="flex items-center justify-center border-r p-0.5 text-[8px] text-[var(--text-muted)] sm:p-2 sm:text-[10px]">
+                    <span className="hidden sm:inline">GMT+7</span>
+                  </div>
+                  {visibleDays.map((day) => {
+                    const dayStr = formatLocalDateStr(day);
+                    const isToday = isSameDay(day, today);
+                    const waterTotal = waterByDate.get(dayStr) ?? 0;
+                    const waterPct = Math.min(
+                      100,
+                      Math.round((waterTotal / profile.daily_water_goal_ml) * 100)
+                    );
+                    const weekdayShort = format(day, 'EEEEEE', { locale: vi });
+                    return (
+                      <div
+                        key={dayStr}
+                        className={cn(
+                          'min-w-0 border-r px-0.5 py-1.5 last:border-r-0 sm:px-2 sm:py-2.5',
+                          isToday && 'bg-[var(--accent-soft)]/45'
+                        )}
+                      >
+                        <div className="flex flex-col items-center">
+                          <span
+                            className={cn(
+                              'text-[9px] font-medium uppercase tracking-tight sm:text-[10px]',
+                              isToday ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                            )}
+                          >
+                            <span className="sm:hidden">{weekdayShort}</span>
+                            <span className="hidden sm:inline">
                               {format(day, 'EEE', { locale: vi })}
                             </span>
-                            <span
-                              className={cn(
-                                'mt-0.5 flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold',
-                                isToday && 'bg-[var(--accent)] text-white shadow-sm'
-                              )}
-                            >
-                              {format(day, 'd')}
+                          </span>
+                          <span
+                            className={cn(
+                              'mt-0.5 flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold sm:h-8 sm:w-8 sm:text-sm',
+                              isToday && 'bg-[var(--accent)] text-white shadow-sm'
+                            )}
+                          >
+                            {format(day, 'd')}
+                          </span>
+                        </div>
+
+                        {/* Thanh nước gọn */}
+                        <div className="mt-1 space-y-0.5 sm:mt-1.5 sm:space-y-1">
+                          <div className="hidden items-center justify-between text-[10px] sm:flex">
+                            <span className="inline-flex items-center gap-0.5 text-sky-700 dark:text-sky-300">
+                              <Droplets className="h-2.5 w-2.5" />
+                              {waterTotal >= 1000
+                                ? `${(waterTotal / 1000).toFixed(1)}L`
+                                : `${waterTotal}ml`}
                             </span>
-                          </div>
-                          <div className="mt-1.5 space-y-1">
-                            <div className="flex items-center justify-between text-[10px]">
-                              <span className="inline-flex items-center gap-0.5 text-sky-700 dark:text-sky-300">
-                                <Droplets className="h-2.5 w-2.5" />
-                                {waterTotal >= 1000
-                                  ? `${(waterTotal / 1000).toFixed(1)}L`
-                                  : `${waterTotal}ml`}
-                              </span>
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  onClick={() => quickAddWater(dayStr, 250)}
-                                  className="rounded border px-1 text-[9px] hover:bg-sky-500/15"
-                                >
-                                  +250
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openQuickAdd('water', undefined, dayStr)}
-                                  className="rounded border px-1 text-[9px] hover:bg-sky-500/15"
-                                >
-                                  +
-                                </button>
-                              </div>
-                            </div>
-                            <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                              <div
-                                className="h-full rounded-full bg-sky-500 transition-all duration-300"
-                                style={{ width: `${waterPct}%` }}
-                              />
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => quickAddWater(dayStr, 250)}
+                                className="rounded border px-1 text-[9px] hover:bg-sky-500/15"
+                              >
+                                +250
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openQuickAdd('water', undefined, dayStr)}
+                                className="rounded border px-1 text-[9px] hover:bg-sky-500/15"
+                              >
+                                +
+                              </button>
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => openQuickAdd('water', undefined, dayStr)}
+                            title={`${waterTotal} ml`}
+                            className="block h-1 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]"
+                          >
+                            <div
+                              className="h-full rounded-full bg-sky-500 transition-all duration-300"
+                              style={{ width: `${waterPct}%` }}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Dải sự kiện Cả ngày */}
+                {hasAnyAllDay && (
+                  <div className={cn('grid border-b bg-[var(--surface-muted)]/30', weekGridColsClass)}>
+                    <div className="flex items-center justify-center border-r px-0.5 py-1 text-[8px] text-[var(--text-muted)] sm:text-[10px]">
+                      <span className="hidden sm:inline">Cả ngày</span>
+                      <span className="sm:hidden">Ngày</span>
+                    </div>
+                    {visibleDays.map((day) => {
+                      const allDayEvs = getEventsForDay(day).filter((ev) => ev.all_day);
+                      return (
+                        <div
+                          key={formatLocalDateStr(day)}
+                          className="min-w-0 space-y-0.5 border-r p-0.5 last:border-r-0 sm:p-1"
+                        >
+                          {allDayEvs.map((ev) => {
+                            const { style, className } = renderEventStyle(ev);
+                            return (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                onClick={() => openEditEvent(ev)}
+                                style={style}
+                                className={cn(
+                                  'block w-full truncate rounded-md border px-1 py-0.5 text-left text-[9px] font-semibold sm:px-1.5 sm:text-[10px]',
+                                  className
+                                )}
+                              >
+                                {ev.title}
+                              </button>
+                            );
+                          })}
                         </div>
                       );
                     })}
                   </div>
+                )}
 
-                  {/* Lưới 24 giờ */}
+                {/* Lưới 24 giờ */}
+                <div
+                  ref={scrollContainerRef}
+                  className="max-h-[68vh] overflow-y-auto"
+                >
                   <div
-                    ref={scrollContainerRef}
-                    className="max-h-[68vh] overflow-y-auto"
+                    ref={gridContainerRef}
+                    className={cn('relative grid select-none', weekGridColsClass)}
+                    style={{ height: HOURS.length * hourHeight }}
                   >
-                    <div
-                      ref={gridContainerRef}
-                      className="relative grid select-none"
-                      style={{
-                        gridTemplateColumns:
-                          viewMode === 'week' ? '56px repeat(7, minmax(0, 1fr))' : '56px 1fr',
-                        height: HOURS.length * hourHeight,
-                      }}
-                    >
-                      <div className="relative border-r">
-                        {HOURS.map((hour) => (
-                          <div
-                            key={hour}
-                            className="border-b pr-2 pt-0.5 text-right text-[10px] text-[var(--text-muted)] last:border-b-0"
-                            style={{ height: hourHeight }}
-                          >
-                            {hour === 0 ? '' : `${String(hour).padStart(2, '0')}:00`}
-                          </div>
-                        ))}
-                      </div>
+                    {/* Cột giờ */}
+                    <div className="relative border-r">
+                      {HOURS.map((hour) => (
+                        <div
+                          key={hour}
+                          className="border-b pr-1 pt-0.5 text-right text-[9px] text-[var(--text-muted)] last:border-b-0 sm:pr-2 sm:text-[10px]"
+                          style={{ height: hourHeight }}
+                        >
+                          {hour === 0 ? (
+                            ''
+                          ) : (
+                            <>
+                              <span className="sm:hidden">{hour}</span>
+                              <span className="hidden sm:inline">
+                                {String(hour).padStart(2, '0')}:00
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
 
-                      {visibleDays.map((day) => {
-                        const dayStr = formatLocalDateStr(day);
-                        const dayEvents = getEventsForDay(day);
-                        const isToday = isSameDay(day, today);
+                    {/* Các cột ngày */}
+                    {visibleDays.map((day) => {
+                      const dayStr = formatLocalDateStr(day);
+                      const timedEvents = getEventsForDay(day).filter((ev) => !ev.all_day);
+                      const isToday = isSameDay(day, today);
+                      const showCreatePreview =
+                        createDrag && createDrag.dayStr === dayStr;
+                      const previewRangeCreate = showCreatePreview
+                        ? computeDragCreateRange(
+                            createDrag.day,
+                            createDrag.anchorMin,
+                            createDrag.currentMin,
+                            createDrag.active
+                          )
+                        : null;
 
-                        return (
-                          <div
-                            key={dayStr}
-                            className={cn(
-                              'relative border-r last:border-r-0',
-                              isToday && 'bg-[var(--accent-soft)]/12'
-                            )}
-                          >
-                            {HOURS.map((hour) => (
-                              <div
-                                key={hour}
-                                onClick={() => {
-                                  const clicked = new Date(
-                                    day.getFullYear(),
-                                    day.getMonth(),
-                                    day.getDate(),
-                                    hour,
-                                    0
-                                  );
-                                  openQuickAdd('self_study', clicked.toISOString(), dayStr);
-                                }}
-                                className="cursor-pointer border-b transition hover:bg-[var(--surface-muted)]/60 last:border-b-0"
-                                style={{ height: hourHeight }}
-                              />
-                            ))}
+                      return (
+                        <div
+                          key={dayStr}
+                          onPointerDown={(e) => beginCreateOnColumn(e, day)}
+                          onClick={(e) => handleTouchTapColumn(e, day)}
+                          className={cn(
+                            'relative min-w-0 cursor-crosshair border-r last:border-r-0',
+                            isToday && 'bg-[var(--accent-soft)]/12'
+                          )}
+                        >
+                          {HOURS.map((hour) => (
+                            <div
+                              key={hour}
+                              className="pointer-events-none border-b last:border-b-0"
+                              style={{ height: hourHeight }}
+                            />
+                          ))}
 
-                            {/* Vạch đỏ giờ hiện tại */}
-                            {isToday && nowMinuteOfDay !== null && (
-                              <div
-                                className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
-                                style={{ top: (nowMinuteOfDay / 60) * hourHeight }}
-                              >
-                                <span className="-ml-1.5 h-2.5 w-2.5 rounded-full bg-rose-500 shadow-xs" />
-                                <div className="h-[2px] flex-1 bg-rose-500" />
+                          {/* Xem trước vùng kéo chuột tạo nhanh sự kiện mới (0/15/30/45p) */}
+                          {previewRangeCreate && (
+                            <div
+                              style={{
+                                top:
+                                  ((new Date(previewRangeCreate.start_at).getHours() * 60 +
+                                    new Date(previewRangeCreate.start_at).getMinutes()) /
+                                    60) *
+                                  hourHeight,
+                                height: Math.max(
+                                  18,
+                                  ((new Date(previewRangeCreate.end_at).getTime() -
+                                    new Date(previewRangeCreate.start_at).getTime()) /
+                                    3_600_000) *
+                                    hourHeight
+                                ),
+                              }}
+                              className="pointer-events-none absolute inset-x-0.5 z-30 overflow-hidden rounded-lg border-2 border-[var(--accent)] bg-[var(--accent)]/25 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)] shadow-md backdrop-blur-xs"
+                            >
+                              <div className="truncate">(Sự kiện mới)</div>
+                              <div className="text-[9px] tabular-nums opacity-85">
+                                {formatTimeHHMM(previewRangeCreate.start_at)}–
+                                {formatTimeHHMM(previewRangeCreate.end_at)}
                               </div>
-                            )}
+                            </div>
+                          )}
 
-                            {dayEvents.map((ev) => {
-                              const isDraggingThis =
-                                dragState?.active && dragState.event.id === ev.id;
-                              const previewRange = isDraggingThis
-                                ? computeDraggedEventRange(
-                                    ev.start_at,
-                                    ev.end_at,
-                                    dragState.mode,
-                                    dragState.deltaMinutes,
-                                    dragState.deltaDays
-                                  )
-                                : { start_at: ev.start_at, end_at: ev.end_at };
+                          {/* Vạch đỏ giờ hiện tại */}
+                          {isToday && nowMinuteOfDay !== null && (
+                            <div
+                              className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+                              style={{ top: (nowMinuteOfDay / 60) * hourHeight }}
+                            >
+                              <span className="-ml-1 h-2 w-2 rounded-full bg-rose-500 shadow-xs sm:-ml-1.5 sm:h-2.5 sm:w-2.5" />
+                              <div className="h-[2px] flex-1 bg-rose-500" />
+                            </div>
+                          )}
 
-                              const s = new Date(previewRange.start_at);
-                              const e = new Date(previewRange.end_at);
-                              const isOvernightWakePart =
-                                ev.event_type === 'sleep' &&
-                                formatLocalDateStr(new Date(ev.start_at)) !== dayStr &&
-                                !isDraggingThis;
+                          {timedEvents.map((ev) => {
+                            const isDraggingThis =
+                              dragState?.active && dragState.event.id === ev.id;
+                            const previewRange = isDraggingThis
+                              ? computeDraggedEventRange(
+                                  ev.start_at,
+                                  ev.end_at,
+                                  dragState.mode,
+                                  dragState.deltaMinutes,
+                                  dragState.deltaDays
+                                )
+                              : { start_at: ev.start_at, end_at: ev.end_at };
 
-                              const startFloat = isOvernightWakePart
-                                ? 0
-                                : s.getHours() + s.getMinutes() / 60;
-                              const endFloat =
-                                ev.event_type === 'sleep' &&
-                                formatLocalDateStr(new Date(ev.end_at)) !== dayStr &&
-                                !isDraggingThis
-                                  ? 24
-                                  : e.getHours() + e.getMinutes() / 60;
+                            const s = new Date(previewRange.start_at);
+                            const e = new Date(previewRange.end_at);
+                            const isOvernightWakePart =
+                              ev.event_type === 'sleep' &&
+                              formatLocalDateStr(new Date(ev.start_at)) !== dayStr &&
+                              !isDraggingThis;
 
-                              const clampedStart = Math.max(0, Math.min(23.75, startFloat));
-                              const clampedEnd = Math.max(clampedStart + 0.35, Math.min(24, endFloat));
+                            const startFloat = isOvernightWakePart
+                              ? 0
+                              : s.getHours() + s.getMinutes() / 60;
+                            const endFloat =
+                              ev.event_type === 'sleep' &&
+                              formatLocalDateStr(new Date(ev.end_at)) !== dayStr &&
+                              !isDraggingThis
+                                ? 24
+                                : e.getHours() + e.getMinutes() / 60;
 
-                              const top = clampedStart * hourHeight;
-                              const height = Math.max(22, (clampedEnd - clampedStart) * hourHeight);
-                              const cfg = getEventTypeConfig(ev.event_type, customEventTypes);
-                              const solidColor = ev.color || (cfg.isCustom ? cfg.hex : null);
-                              const customText = solidColor
-                                ? getContrastTextColor(solidColor)
-                                : undefined;
-                              const translateX =
-                                isDraggingThis && dragState.mode === 'move' && viewMode === 'week'
-                                  ? dragState.deltaDays * dragState.dayColWidth
-                                  : 0;
-                              const notePreview = ev.journal_note
-                                ? stripNoteFormatting(ev.journal_note)
-                                : '';
+                            const clampedStart = Math.max(0, Math.min(23.75, startFloat));
+                            const clampedEnd = Math.max(clampedStart + 0.35, Math.min(24, endFloat));
 
-                              return (
-                                <div
-                                  key={ev.id}
-                                  role="button"
-                                  tabIndex={0}
-                                  onPointerDown={(event) => beginDrag(event, ev, 'move')}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
+                            const top = clampedStart * hourHeight;
+                            const height = Math.max(20, (clampedEnd - clampedStart) * hourHeight);
+                            const translateX =
+                              isDraggingThis && dragState.mode === 'move' && viewMode === 'week'
+                                ? dragState.deltaDays * dragState.dayColWidth
+                                : 0;
+                            const notePreview = ev.journal_note
+                              ? stripNoteFormatting(ev.journal_note)
+                              : '';
+                            const { style: evStyle, className: evColorClass } = renderEventStyle(ev);
+
+                            return (
+                              <div
+                                key={ev.id}
+                                role="button"
+                                tabIndex={0}
+                                onPointerDown={(event) => beginDrag(event, ev, 'move')}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openEditEvent(ev);
+                                }}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault();
                                     openEditEvent(ev);
-                                  }}
-                                  onKeyDown={(event) => {
-                                    if (event.key === 'Enter' || event.key === ' ') {
-                                      event.preventDefault();
-                                      openEditEvent(ev);
-                                    }
-                                  }}
-                                  style={{
-                                    top: top + 1,
-                                    height: height - 2,
-                                    transform: translateX ? `translateX(${translateX}px)` : undefined,
-                                    backgroundColor: solidColor ?? undefined,
-                                    borderColor: solidColor ?? undefined,
-                                    color: customText,
-                                  }}
-                                  className={cn(
-                                    'group absolute inset-x-1 z-10 overflow-hidden rounded-xl border px-2 py-1 text-left transition-shadow',
-                                    ev.recurrence_master_id
-                                      ? 'cursor-pointer'
-                                      : 'cursor-grab active:cursor-grabbing',
-                                    !solidColor && cfg.cardClass,
-                                    isDraggingThis
-                                      ? 'z-30 scale-[1.02] opacity-95 shadow-xl ring-2 ring-[var(--accent)]/50'
-                                      : 'hover:shadow-md hover:brightness-[0.98]'
+                                  }
+                                }}
+                                style={{
+                                  top: top + 1,
+                                  height: height - 2,
+                                  transform: translateX ? `translateX(${translateX}px)` : undefined,
+                                  ...evStyle,
+                                }}
+                                className={cn(
+                                  'group absolute inset-x-[1px] z-10 overflow-hidden rounded-lg border px-1 py-0.5 text-left transition-shadow sm:inset-x-1 sm:rounded-xl sm:px-2 sm:py-1',
+                                  ev.recurrence_master_id
+                                    ? 'cursor-pointer'
+                                    : 'cursor-grab active:cursor-grabbing',
+                                  evColorClass,
+                                  isDraggingThis
+                                    ? 'z-30 scale-[1.02] opacity-95 shadow-xl ring-2 ring-[var(--accent)]/50'
+                                    : 'hover:shadow-md hover:brightness-[0.98]'
+                                )}
+                              >
+                                <div className="flex items-center gap-0.5 text-[9px] font-semibold leading-tight sm:gap-1 sm:text-[11px]">
+                                  {ev.icon && (
+                                    <span className="hidden shrink-0 opacity-90 sm:inline">
+                                      {renderAppIcon(ev.icon, 'h-3 w-3')}
+                                    </span>
                                   )}
-                                >
-                                  <div className="flex items-center gap-1 text-[11px] font-semibold leading-tight">
-                                    {ev.icon && (
-                                      <span className="shrink-0 opacity-90">
-                                        {renderAppIcon(ev.icon, 'h-3 w-3')}
+                                  <span className="truncate">{ev.title}</span>
+                                  <div className="ml-auto hidden shrink-0 items-center gap-0.5 opacity-75 sm:flex">
+                                    {ev.recurrence && ev.recurrence.frequency !== 'none' && (
+                                      <Repeat className="h-2.5 w-2.5" />
+                                    )}
+                                    {ev.reminders && ev.reminders.length > 0 && (
+                                      <Bell className="h-2.5 w-2.5" />
+                                    )}
+                                  </div>
+                                </div>
+                                {height >= 36 && (
+                                  <div className="mt-0.5 hidden items-center justify-between gap-1 truncate text-[10px] opacity-85 sm:flex">
+                                    <span>
+                                      {formatTimeHHMM(previewRange.start_at)}–
+                                      {formatTimeHHMM(previewRange.end_at)}
+                                    </span>
+                                    {ev.cost_amount > 0 && (
+                                      <span className="font-medium">
+                                        {Math.round(ev.cost_amount / 1000)}k
                                       </span>
                                     )}
-                                    <span className="truncate">{ev.title}</span>
-                                    <div className="ml-auto flex shrink-0 items-center gap-0.5 opacity-75">
-                                      {ev.recurrence && ev.recurrence.frequency !== 'none' && (
-                                        <Repeat className="h-2.5 w-2.5" />
-                                      )}
-                                      {ev.reminders && ev.reminders.length > 0 && (
-                                        <Bell className="h-2.5 w-2.5" />
-                                      )}
-                                    </div>
                                   </div>
-                                  {height >= 36 && (
-                                    <div className="mt-0.5 flex items-center justify-between gap-1 truncate text-[10px] opacity-85">
-                                      <span>
-                                        {formatTimeHHMM(previewRange.start_at)}–
-                                        {formatTimeHHMM(previewRange.end_at)}
-                                      </span>
-                                      {ev.cost_amount > 0 && (
-                                        <span className="font-medium">
-                                          {Math.round(ev.cost_amount / 1000)}k
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-                                  {height >= 56 && ev.location && (
-                                    <div className="mt-0.5 flex items-center gap-0.5 truncate text-[10px] opacity-80">
-                                      <MapPin className="h-2.5 w-2.5 shrink-0" />
-                                      <span className="truncate">{ev.location}</span>
-                                    </div>
-                                  )}
-                                  {height >= 72 && ev.meal && (
-                                    <div className="mt-0.5 truncate text-[10px] opacity-80">
-                                      {ev.meal.calories_kcal} kcal
-                                    </div>
-                                  )}
-                                  {height >= 72 && !ev.meal && notePreview && (
-                                    <div className="mt-0.5 truncate text-[10px] opacity-75">
-                                      {notePreview}
-                                    </div>
-                                  )}
+                                )}
+                                {height >= 56 && ev.location && (
+                                  <div className="mt-0.5 hidden items-center gap-0.5 truncate text-[10px] opacity-80 sm:flex">
+                                    <MapPin className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="truncate">{ev.location}</span>
+                                  </div>
+                                )}
+                                {height >= 72 && ev.meal && (
+                                  <div className="mt-0.5 hidden truncate text-[10px] opacity-80 sm:block">
+                                    {ev.meal.calories_kcal} kcal
+                                  </div>
+                                )}
+                                {height >= 72 && !ev.meal && notePreview && (
+                                  <div className="mt-0.5 hidden truncate text-[10px] opacity-75 sm:block">
+                                    {notePreview}
+                                  </div>
+                                )}
 
-                                  {!ev.recurrence_master_id && (
-                                    <div
-                                      onPointerDown={(event) => beginDrag(event, ev, 'resize')}
-                                      onClick={(event) => event.stopPropagation()}
-                                      className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize touch-none opacity-0 transition group-hover:opacity-100"
-                                    >
-                                      <div className="mx-auto mt-0.5 h-1 w-8 rounded-full bg-current opacity-40" />
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        );
-                      })}
-                    </div>
+                                {!ev.recurrence_master_id && (
+                                  <div
+                                    onPointerDown={(event) => beginDrag(event, ev, 'resize')}
+                                    onClick={(event) => event.stopPropagation()}
+                                    className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize touch-none opacity-0 transition group-hover:opacity-100"
+                                  >
+                                    <div className="mx-auto mt-0.5 h-1 w-6 rounded-full bg-current opacity-40 sm:w-8" />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -962,8 +1193,8 @@ export default function CalendarPage() {
 
           {/* THÁNG */}
           {viewMode === 'month' && (
-            <div className="animate-fade-up overflow-hidden rounded-3xl border bg-[var(--surface)]">
-              <div className="grid grid-cols-7 border-b bg-[var(--surface-muted)]/60 text-center text-[11px] font-medium text-[var(--text-muted)]">
+            <div className="animate-fade-up overflow-hidden rounded-2xl border bg-[var(--surface)] sm:rounded-3xl">
+              <div className="grid grid-cols-7 border-b bg-[var(--surface-muted)]/60 text-center text-[10px] font-medium text-[var(--text-muted)] sm:text-[11px]">
                 {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
                   <div key={d} className="py-2">
                     {d}
@@ -986,7 +1217,7 @@ export default function CalendarPage() {
                         setViewMode('day');
                       }}
                       className={cn(
-                        'min-h-[96px] cursor-pointer border-b border-r p-1.5 transition hover:bg-[var(--surface-muted)]/50',
+                        'min-h-[82px] cursor-pointer border-b border-r p-1 transition hover:bg-[var(--surface-muted)]/50 sm:min-h-[96px] sm:p-1.5',
                         !inMonth && 'opacity-45'
                       )}
                     >
@@ -1000,7 +1231,7 @@ export default function CalendarPage() {
                           {format(day, 'd')}
                         </span>
                         {waterTotal > 0 && (
-                          <span className="text-[9px] text-sky-600 dark:text-sky-300">
+                          <span className="hidden text-[9px] text-sky-600 dark:text-sky-300 sm:inline">
                             {waterTotal >= 1000
                               ? `${(waterTotal / 1000).toFixed(1)}L`
                               : `${waterTotal}ml`}
@@ -1009,27 +1240,18 @@ export default function CalendarPage() {
                       </div>
                       <div className="space-y-0.5">
                         {dayEvents.slice(0, 3).map((ev) => {
-                          const cfg = getEventTypeConfig(ev.event_type, customEventTypes);
-                          const solidColor = ev.color || (cfg.isCustom ? cfg.hex : null);
+                          const { style, className } = renderEventStyle(ev);
                           return (
                             <div
                               key={ev.id}
-                              style={
-                                solidColor
-                                  ? {
-                                      backgroundColor: solidColor,
-                                      borderColor: solidColor,
-                                      color: getContrastTextColor(solidColor),
-                                    }
-                                  : undefined
-                              }
+                              style={style}
                               className={cn(
-                                'flex items-center gap-1 truncate rounded-md border px-1 py-0.5 text-[10px]',
-                                !solidColor && cfg.cardClass
+                                'flex items-center gap-0.5 truncate rounded-md border px-1 py-0.5 text-[9px] sm:text-[10px]',
+                                className
                               )}
                             >
                               {ev.icon && (
-                                <span className="shrink-0">
+                                <span className="hidden shrink-0 sm:inline">
                                   {renderAppIcon(ev.icon, 'h-2.5 w-2.5')}
                                 </span>
                               )}
@@ -1038,7 +1260,7 @@ export default function CalendarPage() {
                           );
                         })}
                         {dayEvents.length > 3 && (
-                          <div className="text-[10px] text-[var(--text-muted)]">
+                          <div className="text-[9px] text-[var(--text-muted)]">
                             +{dayEvents.length - 3}
                           </div>
                         )}
@@ -1051,7 +1273,7 @@ export default function CalendarPage() {
           )}
 
           {/* Thẻ tóm tắt nhanh */}
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-2.5 sm:grid-cols-3 sm:gap-3">
             <Link
               href="/nutrition"
               className="liquid-pill flex items-center justify-between rounded-2xl border bg-[var(--surface)] px-4 py-3 text-xs"
@@ -1095,7 +1317,9 @@ export default function CalendarPage() {
           <div className="animate-pop-in liquid-glass-strong mb-2.5 grid w-64 grid-cols-2 gap-1 rounded-3xl p-2">
             {QUICK_ADD_ITEMS.map((item) => {
               const cfg =
-                item.type === 'water' ? null : getEventTypeConfig(item.type, customEventTypes);
+                item.type === 'water'
+                  ? null
+                  : getEventTypeConfig(item.type, customEventTypes, colorOverrides);
               return (
                 <button
                   key={item.type}
@@ -1104,10 +1328,8 @@ export default function CalendarPage() {
                   className="liquid-pill flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--surface-muted)]"
                 >
                   <span
-                    className={cn(
-                      'h-2 w-2 shrink-0 rounded-full',
-                      item.type === 'water' ? 'bg-sky-500' : cfg?.dotClass
-                    )}
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: item.type === 'water' ? '#0ea5e9' : cfg?.hex }}
                   />
                   <span className="truncate font-medium">{item.label}</span>
                 </button>
@@ -1129,6 +1351,7 @@ export default function CalendarPage() {
         editingEvent={editingEvent}
         initialType={createEventType}
         initialStartIso={createStartIso}
+        initialEndIso={createEndIso}
       />
 
       <WaterModal

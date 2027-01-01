@@ -62,5 +62,32 @@ describe('Lặp lại sự kiện, loại tùy chỉnh & ghi chú định dạng
     expect(custom.label).toBe('Gia đình');
     expect(custom.hex).toBe('#ec4899');
     expect(custom.isCustom).toBe(true);
+
+    const overridden = getEventTypeConfig('workout', [], { workout: '#00bcd4' });
+    expect(overridden.hex).toBe('#00bcd4');
+    expect(overridden.hasCustomColor).toBe(true);
+  });
+
+  it('hỗ trợ lặp tùy chỉnh theo các thứ trong tuần và dừng sau N lần', () => {
+    // 2027-01-04 là Thứ 2 (getDay() = 1)
+    const ev = makeEvent({
+      start_at: new Date(2027, 0, 4, 8, 0).toISOString(),
+      end_at: new Date(2027, 0, 4, 9, 0).toISOString(),
+      recurrence: {
+        frequency: 'custom',
+        interval: 1,
+        unit: 'week',
+        weekdays: [1, 3, 5], // Thứ 2, 4, 6
+        endMode: 'count',
+        count: 4,
+      },
+    });
+    const list = expandRecurringEventsForRange(
+      [ev],
+      new Date(2027, 0, 1, 0, 0),
+      new Date(2027, 0, 31, 23, 59)
+    );
+    expect(list).toHaveLength(4);
+    expect(list.map((e) => new Date(e.start_at).getDate())).toEqual([4, 6, 8, 11]);
   });
 });

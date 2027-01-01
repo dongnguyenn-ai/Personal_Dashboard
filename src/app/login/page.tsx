@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Calendar, ArrowRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import { LeafLogo } from '@/components/ui/LeafLogo';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 
@@ -51,13 +52,13 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl border bg-[var(--surface)] p-6 shadow-sm">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2f6f5e] text-white">
-            <Calendar className="h-5 w-5" />
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent)] text-white shadow-sm">
+            <LeafLogo className="h-7 w-7" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold">Nhịp Sống</h1>
+            <h1 className="text-lg font-bold tracking-tight">LEAF</h1>
             <p className="text-xs text-[var(--text-muted)]">
-              Không gian quản lý cá nhân lấy Lịch làm trung tâm
+              Work &amp; Life &amp; Passion
             </p>
           </div>
         </div>

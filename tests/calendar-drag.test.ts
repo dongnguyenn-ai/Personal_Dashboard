@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeDragCreateRange,
   computeDraggedEventRange,
   formatReminderOffset,
   getDueEventReminders,
+  parseFlexibleTimeInput,
   snapMinutes,
 } from '@/lib/domain/calendar-drag';
 import type { CalendarEvent } from '@/types/database';
@@ -58,5 +60,28 @@ describe('Kéo thả sự kiện & thông báo linh hoạt', () => {
     const nowMs = new Date('2027-01-05T09:52:00.000Z').getTime();
     const due = getDueEventReminders([ev], nowMs, new Set([`ev-1:1440:${ev.start_at}`]));
     expect(due.map((d) => d.offsetMinutes)).toEqual([10, 60]);
+  });
+
+  it('phân tích linh hoạt giờ gõ từ bàn phím', () => {
+    expect(parseFlexibleTimeInput('9:30')).toEqual({ hours: 9, minutes: 30 });
+    expect(parseFlexibleTimeInput('1430')).toEqual({ hours: 14, minutes: 30 });
+    expect(parseFlexibleTimeInput('9h15')).toEqual({ hours: 9, minutes: 15 });
+    expect(parseFlexibleTimeInput('8')).toEqual({ hours: 8, minutes: 0 });
+    expect(parseFlexibleTimeInput('25:00')).toBeNull();
+  });
+
+  it('tạo nhanh sự kiện theo mốc 0/15/30/45 phút khi kéo xuống hoặc kéo lên', () => {
+    const day = new Date(2027, 0, 5);
+    const clickOnly = computeDragCreateRange(day, 9 * 60 + 22, 9 * 60 + 22, false);
+    expect(new Date(clickOnly.start_at).getHours()).toBe(9);
+    expect(new Date(clickOnly.start_at).getMinutes()).toBe(15);
+    expect(new Date(clickOnly.end_at).getHours()).toBe(10);
+    expect(new Date(clickOnly.end_at).getMinutes()).toBe(15);
+
+    const dragUp = computeDragCreateRange(day, 10 * 60 + 30, 9 * 60 + 14, true);
+    expect(new Date(dragUp.start_at).getHours()).toBe(9);
+    expect(new Date(dragUp.start_at).getMinutes()).toBe(15);
+    expect(new Date(dragUp.end_at).getHours()).toBe(10);
+    expect(new Date(dragUp.end_at).getMinutes()).toBe(30);
   });
 });

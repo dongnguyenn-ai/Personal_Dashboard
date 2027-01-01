@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { RichNoteEditor } from '@/components/ui/RichNoteEditor';
+import { EventTimePicker } from '@/components/calendar/EventTimePicker';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { GOOGLE_EVENT_COLORS, IconPicker } from '@/lib/icons';
 import { REMINDER_PRESETS, formatReminderOffset } from '@/lib/domain/calendar-drag';
@@ -52,6 +53,26 @@ interface EventModalProps {
   editingEvent?: CalendarEvent | null;
   initialType?: EventType;
   initialStartIso?: string;
+  initialEndIso?: string;
+}
+
+const WEEKDAY_CHIPS: Array<{ day: number; label: string }> = [
+  { day: 1, label: '2' },
+  { day: 2, label: '3' },
+  { day: 3, label: '4' },
+  { day: 4, label: '5' },
+  { day: 5, label: '6' },
+  { day: 6, label: '7' },
+  { day: 0, label: 'CN' },
+];
+
+function splitLocalDateTime(iso: string): { date: string; time: string } {
+  const dt = toLocalDateTimeInputValue(iso);
+  return { date: dt.slice(0, 10), time: dt.slice(11, 16) };
+}
+
+function combineDateTimeIso(date: string, time: string): string {
+  return fromLocalDateTimeInputValue(`${date}T${time || '00:00'}`);
 }
 
 const MEAL_SLOT_LABELS: Record<MealSlot, string> = {
@@ -67,6 +88,7 @@ export function EventModal({
   editingEvent,
   initialType = 'self_study',
   initialStartIso,
+  initialEndIso,
 }: EventModalProps) {
   const {
     profile,
@@ -85,10 +107,18 @@ export function EventModal({
   const [eventType, setEventType] = useState<EventType>(initialType);
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState('');
-  const [startValue, setStartValue] = useState('');
-  const [endValue, setEndValue] = useState('');
+  const [allDay, setAllDay] = useState(false);
+  const [startDate, setStartDate] = useState('');
+  const [startTime, setStartTime] = useState('09:00');
+  const [endDate, setEndDate] = useState('');
+  const [endTime, setEndTime] = useState('10:00');
   const [recurrenceFreq, setRecurrenceFreq] = useState<RecurrenceFrequency>('none');
+  const [recurrenceInterval, setRecurrenceInterval] = useState(1);
+  const [recurrenceUnit, setRecurrenceUnit] = useState<'day' | 'week' | 'month' | 'year'>('week');
+  const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([]);
+  const [recurrenceEndMode, setRecurrenceEndMode] = useState<'never' | 'until' | 'count'>('never');
   const [recurrenceUntil, setRecurrenceUntil] = useState('');
+  const [recurrenceCount, setRecurrenceCount] = useState(10);
   const [journalNote, setJournalNote] = useState('');
   const [costAmount, setCostAmount] = useState(0);
   const [courseId, setCourseId] = useState('');
@@ -134,13 +164,39 @@ export function EventModal({
     setShowNewTypeForm(false);
 
     if (editingEvent) {
+      const s = splitLocalDateTime(editingEvent.start_at);
+      const e = splitLocalDateTime(editingEvent.end_at);
       setEventType(editingEvent.event_type);
       setTitle(editingEvent.title);
       setLocation(editingEvent.location ?? '');
-      setStartValue(toLocalDateTimeInputValue(editingEvent.start_at));
-      setEndValue(toLocalDateTimeInputValue(editingEvent.end_at));
+      setAllDay(Boolean(editingEvent.all_day));
+      setStartDate(s.date);
+      setStartTime(s.time);
+      setEndDate(e.date);
+      setEndTime(e.time);
       setRecurrenceFreq(editingEvent.recurrence?.frequency ?? 'none');
+      setRecurrenceInterval(editingEvent.recurrence?.interval ?? 1);
+      setRecurrenceUnit(
+        editingEvent.recurrence?.unit ??
+          (editingEvent.recurrence?.frequency === 'daily'
+            ? 'day'
+            : editingEvent.recurrence?.frequency === 'monthly'
+              ? 'month'
+              : editingEvent.recurrence?.frequency === 'yearly'
+                ? 'year'
+                : 'week')
+      );
+      setRecurrenceWeekdays(editingEvent.recurrence?.weekdays ?? []);
+      setRecurrenceEndMode(
+        editingEvent.recurrence?.endMode ??
+          (editingEvent.recurrence?.until
+            ? 'until'
+            : editingEvent.recurrence?.count
+              ? 'count'
+              : 'never')
+      );
       setRecurrenceUntil(editingEvent.recurrence?.until ?? '');
+      setRecurrenceCount(editingEvent.recurrence?.count ?? 10);
       setJournalNote(editingEvent.journal_note);
       setCostAmount(editingEvent.cost_amount || 0);
       setCourseId(editingEvent.course_id || '');
@@ -198,16 +254,28 @@ export function EventModal({
     if (!initialStartIso) {
       baseStart.setMinutes(Math.ceil(baseStart.getMinutes() / 15) * 15, 0, 0);
     }
-    const cfg = getEventTypeConfig(initialType, customEventTypes);
-    const baseEnd = new Date(baseStart.getTime() + cfg.defaultMinutes * 60_000);
+    const cfg = getEventTypeConfig(initialType, customEventTypes, profile.event_type_colors);
+    const baseEnd = initialEndIso
+      ? new Date(initialEndIso)
+      : new Date(baseStart.getTime() + cfg.defaultMinutes * 60_000);
+    const s = splitLocalDateTime(baseStart.toISOString());
+    const e = splitLocalDateTime(baseEnd.toISOString());
 
     setEventType(initialType);
     setTitle(initialType === 'meditation' ? 'Tập thiền' : initialType === 'sleep' ? 'Giấc ngủ' : '');
     setLocation('');
-    setStartValue(toLocalDateTimeInputValue(baseStart.toISOString()));
-    setEndValue(toLocalDateTimeInputValue(baseEnd.toISOString()));
+    setAllDay(false);
+    setStartDate(s.date);
+    setStartTime(s.time);
+    setEndDate(e.date);
+    setEndTime(e.time);
     setRecurrenceFreq('none');
+    setRecurrenceInterval(1);
+    setRecurrenceUnit('week');
+    setRecurrenceWeekdays([baseStart.getDay()]);
+    setRecurrenceEndMode('never');
     setRecurrenceUntil('');
+    setRecurrenceCount(10);
     setJournalNote('');
     setCostAmount(0);
     setCourseId('');
@@ -233,21 +301,38 @@ export function EventModal({
     setCaloriesBurned(0);
     setIntensity('medium');
     setSleepManualOverride(false);
-  }, [open, editingEvent, initialType, initialStartIso, customEventTypes]);
+  }, [open, editingEvent, initialType, initialStartIso, initialEndIso, customEventTypes, profile.event_type_colors]);
 
   const activeTypeConfig = useMemo(
-    () => getEventTypeConfig(eventType, customEventTypes),
-    [eventType, customEventTypes]
+    () => getEventTypeConfig(eventType, customEventTypes, profile.event_type_colors),
+    [eventType, customEventTypes, profile.event_type_colors]
   );
 
   const handleSelectType = (nextType: EventType) => {
     setEventType(nextType);
-    if (!editingEvent && startValue) {
-      const start = new Date(startValue);
-      const mins = getEventTypeConfig(nextType, customEventTypes).defaultMinutes;
+    if (!editingEvent && !initialEndIso && startDate && startTime) {
+      const start = new Date(`${startDate}T${startTime}`);
+      const mins = getEventTypeConfig(nextType, customEventTypes, profile.event_type_colors).defaultMinutes;
       const end = new Date(start.getTime() + mins * 60_000);
-      setEndValue(toLocalDateTimeInputValue(end.toISOString()));
+      const e = splitLocalDateTime(end.toISOString());
+      setEndDate(e.date);
+      setEndTime(e.time);
     }
+  };
+
+  const applyDurationFromStart = (minutes: number) => {
+    if (!startDate || !startTime) return;
+    const start = new Date(`${startDate}T${startTime}`);
+    const end = new Date(start.getTime() + minutes * 60_000);
+    const e = splitLocalDateTime(end.toISOString());
+    setEndDate(e.date);
+    setEndTime(e.time);
+  };
+
+  const toggleRecurrenceWeekday = (day: number) => {
+    setRecurrenceWeekdays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+    );
   };
 
   const handleCreateCustomType = () => {
@@ -265,9 +350,9 @@ export function EventModal({
   };
 
   useEffect(() => {
-    if (eventType !== 'sleep' || sleepManualOverride || !startValue || !endValue) return;
-    const startIso = fromLocalDateTimeInputValue(startValue);
-    const endIso = fromLocalDateTimeInputValue(endValue);
+    if (eventType !== 'sleep' || sleepManualOverride || allDay || !startDate || !endDate) return;
+    const startIso = combineDateTimeIso(startDate, startTime);
+    const endIso = combineDateTimeIso(endDate, endTime);
     setSleepQuality(
       classifySleepQuality(
         startIso,
@@ -278,8 +363,11 @@ export function EventModal({
     );
   }, [
     eventType,
-    startValue,
-    endValue,
+    allDay,
+    startDate,
+    startTime,
+    endDate,
+    endTime,
     sleepManualOverride,
     profile.target_bedtime,
     profile.target_sleep_hours,
@@ -406,9 +494,13 @@ export function EventModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!startValue || !endValue) return;
-    const startIso = fromLocalDateTimeInputValue(startValue);
-    const endIso = fromLocalDateTimeInputValue(endValue);
+    if (!startDate || !endDate) return;
+    const startIso = allDay
+      ? combineDateTimeIso(startDate, '00:00')
+      : combineDateTimeIso(startDate, startTime);
+    const endIso = allDay
+      ? combineDateTimeIso(endDate, '23:59')
+      : combineDateTimeIso(endDate, endTime);
     if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
       pushToast('Thời điểm kết thúc phải lớn hơn thời điểm bắt đầu.', 'error');
       return;
@@ -423,10 +515,23 @@ export function EventModal({
 
     const finalCost = activeTypeConfig.hasCost ? Math.max(0, costAmount) : 0;
 
+    const showDeepRecurrence = recurrenceFreq === 'custom';
+    const effectiveUnit =
+      showDeepRecurrence
+        ? recurrenceUnit
+        : recurrenceFreq === 'daily'
+          ? 'day'
+          : recurrenceFreq === 'weekly'
+            ? 'week'
+            : recurrenceFreq === 'monthly'
+              ? 'month'
+              : 'year';
+
     saveEvent({
       id: editingEvent?.id,
       title: title.trim() || fallbackTitle,
       event_type: eventType,
+      all_day: allDay,
       start_at: startIso,
       end_at: endIso,
       location: location.trim() || undefined,
@@ -435,8 +540,18 @@ export function EventModal({
           ? null
           : {
               frequency: recurrenceFreq,
-              interval: 1,
-              until: recurrenceUntil || null,
+              interval: Math.max(1, Math.round(recurrenceInterval) || 1),
+              unit: effectiveUnit,
+              weekdays:
+                effectiveUnit === 'week' && recurrenceWeekdays.length > 0
+                  ? recurrenceWeekdays
+                  : undefined,
+              endMode: recurrenceEndMode,
+              until: recurrenceEndMode === 'until' && recurrenceUntil ? recurrenceUntil : null,
+              count:
+                recurrenceEndMode === 'count'
+                  ? Math.max(1, Math.round(recurrenceCount) || 1)
+                  : null,
             },
       journal_note: journalNote.trim(),
       cost_amount: finalCost,
@@ -496,8 +611,11 @@ export function EventModal({
   };
 
   const sleepHours =
-    eventType === 'sleep' && startValue && endValue
-      ? getSleepDurationHours(fromLocalDateTimeInputValue(startValue), fromLocalDateTimeInputValue(endValue))
+    eventType === 'sleep' && !allDay && startDate && endDate
+      ? getSleepDurationHours(
+          combineDateTimeIso(startDate, startTime),
+          combineDateTimeIso(endDate, endTime)
+        )
       : 0;
 
   return (
@@ -613,67 +731,240 @@ export function EventModal({
           )}
         </div>
 
-        {/* Khoảng thời gian */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Bắt đầu</label>
-            <input
-              type="datetime-local"
-              required
-              value={startValue}
-              onChange={(e) => setStartValue(e.target.value)}
-              className="w-full rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
-            />
+        {/* Khoảng thời gian + Cả ngày */}
+        <div className="space-y-3 rounded-2xl border bg-[var(--surface-muted)]/30 p-3">
+          <div className="flex items-center justify-between">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={allDay}
+                onChange={(e) => setAllDay(e.target.checked)}
+                className="h-4 w-4 rounded accent-[var(--accent)]"
+              />
+              Cả ngày
+            </label>
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Kết thúc</label>
-            <input
-              type="datetime-local"
-              required
-              value={endValue}
-              onChange={(e) => setEndValue(e.target.value)}
-              className="w-full rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
-            />
-          </div>
+
+          {allDay ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Từ ngày</label>
+                <input
+                  type="date"
+                  required
+                  value={startDate}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    if (endDate < e.target.value) setEndDate(e.target.value);
+                  }}
+                  className="w-full rounded-xl border bg-[var(--surface)] px-3 py-2 text-xs font-medium outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-[var(--text-muted)]">Đến ngày</label>
+                <input
+                  type="date"
+                  required
+                  value={endDate}
+                  min={startDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full rounded-xl border bg-[var(--surface)] px-3 py-2 text-xs font-medium outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <EventTimePicker
+                label="Bắt đầu"
+                dateValue={startDate}
+                timeValue={startTime}
+                onDateChange={setStartDate}
+                onTimeChange={setStartTime}
+              />
+              <EventTimePicker
+                label="Kết thúc"
+                dateValue={endDate}
+                timeValue={endTime}
+                onDateChange={setEndDate}
+                onTimeChange={setEndTime}
+                quickDurationMinutes={[
+                  { label: '+30p', onClick: () => applyDurationFromStart(30) },
+                  { label: '+1h', onClick: () => applyDurationFromStart(60) },
+                  { label: '+2h', onClick: () => applyDurationFromStart(120) },
+                ]}
+              />
+            </div>
+          )}
         </div>
 
-        {/* Lặp lại & Vị trí */}
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex items-center gap-2 rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-1.5">
-            <Repeat className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-            <select
-              value={recurrenceFreq}
-              onChange={(e) => setRecurrenceFreq(e.target.value as RecurrenceFrequency)}
-              className="flex-1 bg-transparent py-0.5 text-xs outline-none"
-              aria-label="Lặp lại"
-            >
-              {(Object.keys(RECURRENCE_LABELS) as RecurrenceFrequency[]).map((f) => (
-                <option key={f} value={f} className="bg-[var(--bg)] text-[var(--text)]">
-                  {RECURRENCE_LABELS[f]}
-                </option>
-              ))}
-            </select>
-            {recurrenceFreq !== 'none' && (
+        {/* Lặp lại (kèm tùy chỉnh sâu) & Vị trí */}
+        <div className="space-y-2.5">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex items-center gap-2 rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-1.5">
+              <Repeat className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+              <select
+                value={recurrenceFreq}
+                onChange={(e) => {
+                  const next = e.target.value as RecurrenceFrequency;
+                  setRecurrenceFreq(next);
+                  if (next === 'weekly') {
+                    setRecurrenceUnit('week');
+                    if (recurrenceWeekdays.length === 0 && startDate) {
+                      setRecurrenceWeekdays([new Date(`${startDate}T00:00:00`).getDay()]);
+                    }
+                  } else if (next === 'daily') setRecurrenceUnit('day');
+                  else if (next === 'monthly') setRecurrenceUnit('month');
+                  else if (next === 'yearly') setRecurrenceUnit('year');
+                }}
+                className="flex-1 bg-transparent py-0.5 text-xs outline-none"
+                aria-label="Lặp lại"
+              >
+                {(Object.keys(RECURRENCE_LABELS) as RecurrenceFrequency[]).map((f) => (
+                  <option key={f} value={f} className="bg-[var(--bg)] text-[var(--text)]">
+                    {RECURRENCE_LABELS[f]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-1.5">
+              <MapPin className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
               <input
-                type="date"
-                value={recurrenceUntil}
-                onChange={(e) => setRecurrenceUntil(e.target.value)}
-                title="Lặp đến ngày (tùy chọn)"
-                className="w-32 rounded-lg border bg-[var(--surface)] px-1.5 py-0.5 text-[11px] outline-none"
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="Thêm vị trí"
+                className="flex-1 bg-transparent py-0.5 text-sm outline-none"
               />
-            )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-1.5">
-            <MapPin className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="Thêm vị trí"
-              className="flex-1 bg-transparent py-0.5 text-sm outline-none"
-            />
-          </div>
+          {recurrenceFreq !== 'none' && (
+            <div className="animate-pop-in space-y-3 rounded-2xl border bg-[var(--surface-muted)]/35 p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[var(--text-muted)]">Lặp mỗi</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  value={recurrenceInterval}
+                  onChange={(e) => setRecurrenceInterval(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-16 rounded-xl border bg-[var(--surface)] px-2 py-1 text-center font-semibold outline-none"
+                />
+                {recurrenceFreq === 'custom' ? (
+                  <select
+                    value={recurrenceUnit}
+                    onChange={(e) =>
+                      setRecurrenceUnit(e.target.value as 'day' | 'week' | 'month' | 'year')
+                    }
+                    className="rounded-xl border bg-[var(--surface)] px-2.5 py-1 outline-none"
+                  >
+                    <option value="day">ngày</option>
+                    <option value="week">tuần</option>
+                    <option value="month">tháng</option>
+                    <option value="year">năm</option>
+                  </select>
+                ) : (
+                  <span className="font-medium">
+                    {recurrenceFreq === 'daily'
+                      ? 'ngày'
+                      : recurrenceFreq === 'weekly'
+                        ? 'tuần'
+                        : recurrenceFreq === 'monthly'
+                          ? 'tháng'
+                          : 'năm'}
+                  </span>
+                )}
+              </div>
+
+              {(recurrenceFreq === 'weekly' ||
+                (recurrenceFreq === 'custom' && recurrenceUnit === 'week')) && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-[var(--text-muted)]">Vào các thứ trong tuần</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEEKDAY_CHIPS.map((w) => {
+                      const active = recurrenceWeekdays.includes(w.day);
+                      return (
+                        <button
+                          key={w.day}
+                          type="button"
+                          onClick={() => toggleRecurrenceWeekday(w.day)}
+                          className={`liquid-pill flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-xs'
+                              : 'bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--accent)]'
+                          }`}
+                        >
+                          {w.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-[var(--text-muted)]">Kết thúc</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="rec-end"
+                      checked={recurrenceEndMode === 'never'}
+                      onChange={() => setRecurrenceEndMode('never')}
+                      className="accent-[var(--accent)]"
+                    />
+                    Không dừng
+                  </label>
+
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="rec-end"
+                      checked={recurrenceEndMode === 'until'}
+                      onChange={() => setRecurrenceEndMode('until')}
+                      className="accent-[var(--accent)]"
+                    />
+                    Vào ngày
+                    <input
+                      type="date"
+                      disabled={recurrenceEndMode !== 'until'}
+                      value={recurrenceUntil}
+                      onChange={(e) => {
+                        setRecurrenceEndMode('until');
+                        setRecurrenceUntil(e.target.value);
+                      }}
+                      className="rounded-xl border bg-[var(--surface)] px-2 py-0.5 text-[11px] outline-none disabled:opacity-45"
+                    />
+                  </label>
+
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="radio"
+                      name="rec-end"
+                      checked={recurrenceEndMode === 'count'}
+                      onChange={() => setRecurrenceEndMode('count')}
+                      className="accent-[var(--accent)]"
+                    />
+                    Sau
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      disabled={recurrenceEndMode !== 'count'}
+                      value={recurrenceCount}
+                      onChange={(e) => {
+                        setRecurrenceEndMode('count');
+                        setRecurrenceCount(Math.max(1, Number(e.target.value) || 1));
+                      }}
+                      className="w-16 rounded-xl border bg-[var(--surface)] px-2 py-0.5 text-center text-[11px] font-semibold outline-none disabled:opacity-45"
+                    />
+                    lần
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Tùy chọn riêng: Tập thiền */}
