@@ -97,10 +97,11 @@ interface AppDataContextValue extends AppSnapshot {
   toggleHabitLog: (habitId: string, dateStr: string, nextCompleted: boolean) => void;
   // Hình nền từng trang
   setPageBackground: (pathname: string, background: PageBackground | null) => void;
-  // Loại sự kiện tùy chỉnh & màu mặc định loại sự kiện
+  // Loại sự kiện tùy chỉnh, màu mặc định & thứ tự "Lịch của tôi"
   addCustomEventType: (input: Omit<CustomEventType, 'id'>) => CustomEventType;
   deleteCustomEventType: (id: string) => void;
   setEventTypeColor: (eventType: string, color: string | null) => void;
+  setEventTypeOrder: (orderedIds: string[]) => void;
   // Học tập (Giai đoạn 2)
   saveCourse: (input: Omit<Course, 'id'> & { id?: string }) => Course;
   deleteCourse: (courseId: string) => void;
@@ -1447,6 +1448,28 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [syncSupabase]
   );
 
+  const setEventTypeOrder = useCallback(
+    (orderedIds: string[]) => {
+      const cleanOrder = Array.from(new Set(orderedIds.filter((id) => typeof id === 'string' && id)));
+      setSnapshot((prev) => ({
+        ...prev,
+        profile: {
+          ...prev.profile,
+          event_type_order: cleanOrder,
+        },
+      }));
+      void syncSupabase(async (supabase, uid) => {
+        assertOk(
+          await supabase
+            .from('profiles')
+            .update({ event_type_order: cleanOrder })
+            .eq('id', uid)
+        );
+      });
+    },
+    [syncSupabase]
+  );
+
   const saveCourse = useCallback(
     (input: Omit<Course, 'id'> & { id?: string }): Course => {
       const id = input.id || generateId('course');
@@ -1943,6 +1966,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         addCustomEventType,
         deleteCustomEventType,
         setEventTypeColor,
+        setEventTypeOrder,
         saveCourse,
         deleteCourse,
         saveDeadline,

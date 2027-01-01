@@ -147,6 +147,9 @@ export function normalizeProfileRow(
       row.event_type_colors && typeof row.event_type_colors === 'object'
         ? { ...row.event_type_colors }
         : base.event_type_colors ?? {},
+    event_type_order: Array.isArray(row.event_type_order)
+      ? row.event_type_order.filter((item): item is string => typeof item === 'string')
+      : base.event_type_order ?? [],
   };
 }
 

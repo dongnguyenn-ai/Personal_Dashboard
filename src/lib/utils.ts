@@ -201,6 +201,59 @@ export function getEventTypeConfig(
   };
 }
 
+/**
+ * Chuẩn hóa chuỗi mã màu hex (chấp nhận có/không có dấu #, 3 hoặc 6 ký tự) thành "#RRGGBB".
+ */
+export function normalizeHexColor(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return `#${cleaned.toUpperCase()}`;
+  }
+  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+    const expanded = cleaned
+      .split('')
+      .map((ch) => ch + ch)
+      .join('');
+    return `#${expanded.toUpperCase()}`;
+  }
+  return null;
+}
+
+/**
+ * Sắp xếp danh sách mã loại sự kiện theo thứ tự người dùng đã lưu,
+ * giữ nguyên các mã hợp lệ còn tồn tại và nối các mã mới vào cuối.
+ */
+export function orderEventTypeIds(
+  allIds: string[],
+  savedOrder?: string[] | null
+): string[] {
+  const uniqueAll: string[] = [];
+  const allSet = new Set<string>();
+  for (const id of allIds) {
+    if (!allSet.has(id)) {
+      allSet.add(id);
+      uniqueAll.push(id);
+    }
+  }
+  if (!Array.isArray(savedOrder) || savedOrder.length === 0) {
+    return uniqueAll;
+  }
+  const result: string[] = [];
+  const placed = new Set<string>();
+  for (const id of savedOrder) {
+    if (allSet.has(id) && !placed.has(id)) {
+      placed.add(id);
+      result.push(id);
+    }
+  }
+  for (const id of uniqueAll) {
+    if (!placed.has(id)) {
+      result.push(id);
+    }
+  }
+  return result;
+}
+
 export const WORKOUT_SPORT_PRESETS = [
   'Bóng rổ',
   'Tập gym',

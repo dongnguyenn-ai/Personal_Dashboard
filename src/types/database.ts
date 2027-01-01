@@ -102,6 +102,7 @@ export interface UserProfile {
   pomodoro_short_break_minutes: number;
   pomodoro_long_break_minutes: number;
   event_type_colors?: Record<string, string>;
+  event_type_order?: string[];
 }
 
 export interface MealDetails {

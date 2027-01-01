@@ -19,11 +19,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Droplets,
+  GripVertical,
   MapPin,
   Menu,
   Moon,
   Repeat,
-  RotateCcw,
   Sparkles,
   Wallet,
   ZoomIn,
@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { EventModal } from '@/components/calendar/EventModal';
+import { EventTypeColorPopover } from '@/components/calendar/EventTypeColorPopover';
 import { WaterModal } from '@/components/calendar/WaterModal';
 import { LiquidAddButton } from '@/components/ui/LiquidAddButton';
 import { stripNoteFormatting } from '@/components/ui/RichNoteEditor';
@@ -48,6 +49,7 @@ import {
   formatLocalDateStr,
   formatTimeHHMM,
   getEventTypeConfig,
+  orderEventTypeIds,
 } from '@/lib/utils';
 
 type ViewMode = 'week' | 'day' | 'month';
@@ -100,6 +102,7 @@ export default function CalendarPage() {
     addWaterLog,
     saveEvent,
     setEventTypeColor,
+    setEventTypeOrder,
     pushToast,
   } = useAppData();
 
@@ -121,6 +124,8 @@ export default function CalendarPage() {
 
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [createDrag, setCreateDrag] = useState<CreateDragState | null>(null);
+  const [draggingTypeId, setDraggingTypeId] = useState<string | null>(null);
+  const [dragOverTypeId, setDragOverTypeId] = useState<string | null>(null);
   const suppressClickRef = useRef(false);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -167,9 +172,27 @@ export default function CalendarPage() {
   const colorOverrides = profile.event_type_colors;
 
   const allEventTypeIds = useMemo(
-    () => [...BUILTIN_EVENT_TYPES, ...customEventTypes.map((c) => c.id)],
-    [customEventTypes]
+    () =>
+      orderEventTypeIds(
+        [...BUILTIN_EVENT_TYPES, ...customEventTypes.map((c) => c.id)],
+        profile.event_type_order
+      ),
+    [customEventTypes, profile.event_type_order]
   );
+
+  const handleDropEventType = (targetId: string) => {
+    const sourceId = draggingTypeId;
+    setDraggingTypeId(null);
+    setDragOverTypeId(null);
+    if (!sourceId || sourceId === targetId) return;
+    const fromIdx = allEventTypeIds.indexOf(sourceId);
+    const toIdx = allEventTypeIds.indexOf(targetId);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const nextOrder = [...allEventTypeIds];
+    const [moved] = nextOrder.splice(fromIdx, 1);
+    nextOrder.splice(toIdx, 0, moved);
+    setEventTypeOrder(nextOrder);
+  };
 
   const visibleDays = useMemo(() => {
     if (viewMode === 'day') return [anchorDate];
@@ -716,7 +739,7 @@ export default function CalendarPage() {
               </div>
             </div>
 
-            {/* Bộ lọc + Đổi màu mặc định cho từng loại sự kiện */}
+            {/* Bộ lọc + Kéo thả đổi thứ tự + Đổi màu mặc định (dán mã HEX) */}
             <div className="rounded-3xl border bg-[var(--surface)] p-3">
               <div className="mb-2 text-xs font-semibold">Lịch của tôi</div>
               <div className="space-y-1">
@@ -724,11 +747,53 @@ export default function CalendarPage() {
                   const cfg = getEventTypeConfig(typeId, customEventTypes, colorOverrides);
                   const checked = !disabledTypes.has(typeId);
                   const overridden = Boolean(colorOverrides?.[typeId]);
+                  const isDragging = draggingTypeId === typeId;
+                  const isDragOver = dragOverTypeId === typeId && draggingTypeId !== typeId;
                   return (
                     <div
                       key={typeId}
-                      className="flex items-center gap-1.5 rounded-xl px-1 py-1 text-xs transition hover:bg-[var(--surface-muted)]"
+                      draggable
+                      onDragStart={(e) => {
+                        if ((e.target as HTMLElement).closest('[data-no-drag="true"]')) {
+                          e.preventDefault();
+                          return;
+                        }
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', typeId);
+                        setDraggingTypeId(typeId);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (draggingTypeId && draggingTypeId !== typeId) {
+                          setDragOverTypeId(typeId);
+                        }
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                          setDragOverTypeId((cur) => (cur === typeId ? null : cur));
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        handleDropEventType(typeId);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingTypeId(null);
+                        setDragOverTypeId(null);
+                      }}
+                      className={cn(
+                        'group flex items-center gap-1 rounded-xl px-1 py-1 text-xs transition hover:bg-[var(--surface-muted)]',
+                        isDragging && 'opacity-45',
+                        isDragOver && 'bg-[var(--accent-soft)]/50 ring-1 ring-[var(--accent)]'
+                      )}
                     >
+                      <span
+                        title="Kéo để đổi thứ tự"
+                        className="shrink-0 cursor-grab text-[var(--text-muted)]/45 transition group-hover:text-[var(--text-muted)] active:cursor-grabbing"
+                      >
+                        <GripVertical className="h-3.5 w-3.5" />
+                      </span>
                       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                         <input
                           type="checkbox"
@@ -755,23 +820,14 @@ export default function CalendarPage() {
                         </span>
                       </label>
 
-                      {overridden && (
-                        <button
-                          type="button"
-                          onClick={() => setEventTypeColor(typeId, null)}
-                          title="Màu mặc định"
-                          className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text)]"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                        </button>
-                      )}
-                      <input
-                        type="color"
+                      <EventTypeColorPopover
+                        label={cfg.label}
                         value={cfg.hex}
-                        onChange={(e) => setEventTypeColor(typeId, e.target.value)}
-                        title={`Đổi màu "${cfg.label}"`}
-                        aria-label={`Đổi màu ${cfg.label}`}
-                        className="h-4.5 w-4.5 shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                        hasOverride={overridden}
+                        size="md"
+                        onChange={(hex) => setEventTypeColor(typeId, hex)}
+                        onReset={() => setEventTypeColor(typeId, null)}
+                        onNotify={pushToast}
                       />
                     </div>
                   );
@@ -796,12 +852,14 @@ export default function CalendarPage() {
                     disabled && 'opacity-40'
                   )}
                 >
-                  <input
-                    type="color"
+                  <EventTypeColorPopover
+                    label={cfg.label}
                     value={cfg.hex}
-                    onChange={(e) => setEventTypeColor(typeId, e.target.value)}
-                    title={`Đổi màu ${cfg.label}`}
-                    className="h-3 w-3 shrink-0 cursor-pointer border-0 bg-transparent p-0"
+                    hasOverride={Boolean(colorOverrides?.[typeId])}
+                    size="sm"
+                    onChange={(hex) => setEventTypeColor(typeId, hex)}
+                    onReset={() => setEventTypeColor(typeId, null)}
+                    onNotify={pushToast}
                   />
                   <button
                     type="button"
