@@ -17,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { LiquidAddButton } from '@/components/ui/LiquidAddButton';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import type { Task, TaskPriority, TaskSortOption, TaskViewMode } from '@/types/database';
 import {
@@ -312,28 +313,21 @@ export default function TasksPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
       {/* Tiêu đề */}
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Danh sách việc cần làm</h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Sắp xếp theo ma trận 4 mức ưu tiên · Việc tồn đọng: quá {profile.stale_task_days} ngày chưa cập nhật
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight">Việc cần làm</h1>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={requestNotificationPermission}
-            className="inline-flex items-center gap-1.5 rounded-lg border bg-[var(--surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
+            title="Bật thông báo"
+            className="liquid-pill inline-flex h-11 items-center gap-1.5 rounded-2xl border bg-[var(--surface)] px-3.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
           >
-            <Bell className="h-3.5 w-3.5" /> Bật thông báo
+            <Bell className="h-4 w-4" />
           </button>
-          <button
-            type="button"
+          <LiquidAddButton
             onClick={() => openCreateModal('important')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> Thêm việc mới
-          </button>
+            ariaLabel="Thêm việc mới"
+          />
         </div>
       </div>
 
@@ -440,7 +434,7 @@ export default function TasksPage() {
                   : 'text-[var(--text-muted)]'
               )}
             >
-              <LayoutGrid className="h-3.5 w-3.5" /> Gallery 4 ô
+              <LayoutGrid className="h-3.5 w-3.5" /> Gallery
             </button>
           </div>
 

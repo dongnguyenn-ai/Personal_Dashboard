@@ -6,6 +6,7 @@ import type {
   CalendarEvent,
   Course,
   CourseDeadline,
+  CustomEventType,
   ExternalConnection,
   ExternalProvider,
   Goal12W,
@@ -96,6 +97,9 @@ interface AppDataContextValue extends AppSnapshot {
   toggleHabitLog: (habitId: string, dateStr: string, nextCompleted: boolean) => void;
   // Hình nền từng trang
   setPageBackground: (pathname: string, background: PageBackground | null) => void;
+  // Loại sự kiện tùy chỉnh
+  addCustomEventType: (input: Omit<CustomEventType, 'id'>) => CustomEventType;
+  deleteCustomEventType: (id: string) => void;
   // Học tập (Giai đoạn 2)
   saveCourse: (input: Omit<Course, 'id'> & { id?: string }) => Course;
   deleteCourse: (courseId: string) => void;
@@ -164,6 +168,7 @@ function emptySnapshot(baseProfile: UserProfile): AppSnapshot {
     habits: createDefaultLinkedHabits(),
     habitLogs: [],
     pageBackgrounds: {},
+    customEventTypes: [],
   };
 }
 
@@ -245,6 +250,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           habitsRes,
           habitLogsRes,
           bgRes,
+          customTypesRes,
         ] = await Promise.all([
           supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
           supabase.from('calendar_events').select('*').eq('user_id', uid),
@@ -266,6 +272,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
             .order('created_at', { ascending: true }),
           supabase.from('habit_logs').select('*').eq('user_id', uid),
           supabase.from('page_backgrounds').select('*').eq('user_id', uid),
+          supabase.from('custom_event_types').select('*').eq('user_id', uid),
         ]);
 
         const firstError =
@@ -311,6 +318,23 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         const loadedBackgrounds =
           !bgRes.error && Array.isArray(bgRes.data)
             ? mapPageBackgroundRowsToRecord(bgRes.data as PageBackgroundRow[])
+            : undefined;
+
+        const loadedCustomTypes =
+          !customTypesRes.error && Array.isArray(customTypesRes.data)
+            ? (customTypesRes.data as Array<{
+                id: string;
+                label: string;
+                color: string;
+                default_minutes: number;
+                has_cost: boolean;
+              }>).map((row) => ({
+                id: row.id,
+                label: row.label,
+                color: row.color || '#6366f1',
+                defaultMinutes: Number(row.default_minutes) || 60,
+                hasCost: Boolean(row.has_cost),
+              }))
             : undefined;
 
         setSnapshot((prev) => ({
@@ -370,6 +394,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           habits: loadedHabits ?? prev.habits,
           habitLogs: loadedHabitLogs ?? prev.habitLogs,
           pageBackgrounds: loadedBackgrounds ?? prev.pageBackgrounds,
+          customEventTypes: loadedCustomTypes ?? prev.customEventTypes,
         }));
       } catch (err) {
         notifySyncError(err);
@@ -411,6 +436,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
               parsed.pageBackgrounds && typeof parsed.pageBackgrounds === 'object'
                 ? parsed.pageBackgrounds
                 : {},
+            customEventTypes: Array.isArray(parsed.customEventTypes)
+              ? parsed.customEventTypes
+              : [],
           }));
         }
       }
@@ -1339,6 +1367,59 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     [syncSupabase]
   );
 
+  const addCustomEventType = useCallback(
+    (input: Omit<CustomEventType, 'id'>): CustomEventType => {
+      const slug = input.label
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '');
+      const id = `custom_${slug || 'type'}_${Date.now().toString(36).slice(-4)}`;
+      const created: CustomEventType = {
+        id,
+        label: input.label.trim(),
+        color: input.color || '#6366f1',
+        defaultMinutes: Math.max(5, Math.min(1440, Math.round(input.defaultMinutes) || 60)),
+        hasCost: Boolean(input.hasCost),
+      };
+      setSnapshot((prev) => ({
+        ...prev,
+        customEventTypes: [...prev.customEventTypes, created],
+      }));
+      void syncSupabase(async (supabase, uid) => {
+        assertOk(
+          await supabase.from('custom_event_types').upsert({
+            id: created.id,
+            user_id: uid,
+            label: created.label,
+            color: created.color,
+            default_minutes: created.defaultMinutes,
+            has_cost: created.hasCost,
+          })
+        );
+      });
+      return created;
+    },
+    [syncSupabase]
+  );
+
+  const deleteCustomEventType = useCallback(
+    (id: string) => {
+      setSnapshot((prev) => ({
+        ...prev,
+        customEventTypes: prev.customEventTypes.filter((c) => c.id !== id),
+      }));
+      void syncSupabase(async (supabase, uid) => {
+        assertOk(
+          await supabase.from('custom_event_types').delete().eq('id', id).eq('user_id', uid)
+        );
+      });
+    },
+    [syncSupabase]
+  );
+
   const saveCourse = useCallback(
     (input: Omit<Course, 'id'> & { id?: string }): Course => {
       const id = input.id || generateId('course');
@@ -1832,6 +1913,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         deleteHabit,
         toggleHabitLog,
         setPageBackground,
+        addCustomEventType,
+        deleteCustomEventType,
         saveCourse,
         deleteCourse,
         saveDeadline,

@@ -279,57 +279,56 @@ export default function FinancePage() {
   return (
     <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
       {/* Đầu trang */}
-      <div className="animate-fade-up flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            Quản lý Thu Chi (Student Budget Tracker)
-          </h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Lấy cảm hứng từ Notion: 1 database Tháng tổng hợp tự động + 2 database Thu & Chi tách biệt, đồng bộ hai chiều với Lịch
-          </p>
-        </div>
+      <div className="animate-fade-up flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight">Thu Chi</h1>
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={selectedYear}
             onChange={(e) => handleYearChange(Number(e.target.value))}
-            className="rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium outline-none"
+            aria-label="Chọn năm"
+            className="rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium outline-none"
           >
             {[now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].map((y) => (
               <option key={y} value={y}>
-                Năm {y}
+                {y}
               </option>
             ))}
           </select>
-          <div className="flex rounded-lg border bg-[var(--surface)] p-0.5 text-xs">
+          <div className="flex rounded-xl border bg-[var(--surface)] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setMonthsViewMode('grid')}
+              title="Dạng lưới"
+              aria-label="Dạng lưới"
               className={cn(
-                'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition',
+                'liquid-pill inline-flex items-center justify-center rounded-lg p-1.5',
                 monthsViewMode === 'grid'
                   ? 'bg-[var(--accent)] text-white'
                   : 'text-[var(--text-muted)]'
               )}
             >
-              <LayoutGrid className="h-3.5 w-3.5" /> Ô tháng
+              <LayoutGrid className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => setMonthsViewMode('table')}
+              title="Dạng bảng"
+              aria-label="Dạng bảng"
               className={cn(
-                'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition',
+                'liquid-pill inline-flex items-center justify-center rounded-lg p-1.5',
                 monthsViewMode === 'table'
                   ? 'bg-[var(--accent)] text-white'
                   : 'text-[var(--text-muted)]'
               )}
             >
-              <List className="h-3.5 w-3.5" /> Bảng năm
+              <List className="h-4 w-4" />
             </button>
           </div>
           <button
             type="button"
             onClick={() => setCatModalOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
+            title="Danh mục"
+            className="liquid-pill inline-flex items-center gap-1 rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
           >
             <Tag className="h-3.5 w-3.5" /> Danh mục
           </button>
@@ -340,10 +339,10 @@ export default function FinancePage() {
       <section className="animate-fade-up space-y-2.5">
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold text-[var(--text)]">
-            Tổng hợp Thu Chi từng tháng — Năm {selectedYear}
+            Tổng hợp Thu Chi — {selectedYear}
           </span>
           <span className="text-[var(--text-muted)]">
-            Đang xem: <strong className="text-[var(--accent)]">{selectedSummary.label}</strong>
+            <strong className="text-[var(--accent)]">{selectedSummary.label}</strong>
           </span>
         </div>
 

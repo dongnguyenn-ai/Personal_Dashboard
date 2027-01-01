@@ -21,10 +21,10 @@ import {
   Flame,
   Link2,
   Pencil,
-  Plus,
   Trash2,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { LiquidAddButton } from '@/components/ui/LiquidAddButton';
 import { YearHeatmap } from '@/components/ui/YearHeatmap';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import {
@@ -195,55 +195,40 @@ export default function HabitsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6">
       {/* Đầu trang */}
-      <div className="animate-fade-up flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-            <Flame className="h-5 w-5 text-emerald-500" />
-            Theo dõi thói quen (Habit Tracker)
-          </h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Kết hợp tự theo dõi hằng tuần & đồng bộ sẵn Uống đủ nước, Tập thiền, Ngủ sớm từ Lịch trung tâm
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="animate-fade-up flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+          <Flame className="h-5 w-5 text-emerald-500" />
+          Thói quen
+        </h1>
+        <div className="flex items-center gap-2">
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium outline-none"
+            aria-label="Chọn năm"
+            className="rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium outline-none"
           >
             {[today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1].map((y) => (
               <option key={y} value={y}>
-                Năm {y}
+                {y}
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-medium text-white shadow-xs transition hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> Thêm thói quen
-          </button>
+          <LiquidAddButton onClick={openCreateModal} ariaLabel="Thêm thói quen" />
         </div>
       </div>
 
       {/* Bản đồ nhiệt lớn 1 năm phía trên (kiểu GitHub Contribution) */}
       <section className="animate-fade-up rounded-2xl border bg-[var(--surface)] p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold">
-              Bản đồ nhiệt thực hiện trong năm {selectedYear}
-            </h2>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Màu càng đậm biểu thị tỷ lệ hoàn thành các thói quen trong ngày càng cao
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold">
+            Bản đồ nhiệt — {selectedYear}
+          </h2>
           <select
             value={heatmapHabitId}
             onChange={(e) => setHeatmapHabitId(e.target.value)}
-            className="rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-xs outline-none"
+            className="rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs outline-none"
           >
-            <option value="">Tất cả thói quen ({habits.length})</option>
+            <option value="">Tất cả ({habits.length})</option>
             {habits.map((h) => (
               <option key={h.id} value={h.id}>
                 {h.name}

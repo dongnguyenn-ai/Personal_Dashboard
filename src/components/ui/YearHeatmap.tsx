@@ -161,10 +161,8 @@ export function YearHeatmap({
       {/* Thanh thông tin khi rê chuột & chú thích */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
         <div className="min-h-[16px]">
-          {hovered ? (
+          {hovered && (
             <span className="font-medium text-[var(--text)]">{hovered.tooltip}</span>
-          ) : (
-            <span>Rê chuột hoặc bấm vào một ô ngày để xem chi tiết</span>
           )}
         </div>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Pause,
@@ -19,8 +19,32 @@ const PHASE_LABELS: Record<PomodoroPhase, string> = {
 };
 
 export default function PomodoroPage() {
-  const { courses, tasks, pomodoroSessions } = useAppData();
+  const { courses, tasks, pomodoroSessions, updateProfile, pushToast } = useAppData();
   const pomo = usePomodoro();
+
+  const [customFocus, setCustomFocus] = useState(pomo.focusMinutes);
+  const [customShort, setCustomShort] = useState(pomo.shortBreakMinutes);
+  const [customLong, setCustomLong] = useState(pomo.longBreakMinutes);
+
+  useEffect(() => {
+    setCustomFocus(pomo.focusMinutes);
+    setCustomShort(pomo.shortBreakMinutes);
+    setCustomLong(pomo.longBreakMinutes);
+  }, [pomo.focusMinutes, pomo.shortBreakMinutes, pomo.longBreakMinutes]);
+
+  const applyCustomTime = (e: React.FormEvent) => {
+    e.preventDefault();
+    const f = Math.max(1, Math.min(180, Number(customFocus) || 25));
+    const s = Math.max(1, Math.min(60, Number(customShort) || 5));
+    const l = Math.max(1, Math.min(60, Number(customLong) || 15));
+    pomo.setConfig({ focus: f, shortBreak: s, longBreak: l });
+    updateProfile({
+      pomodoro_focus_minutes: f,
+      pomodoro_short_break_minutes: s,
+      pomodoro_long_break_minutes: l,
+    });
+    pushToast(`Đã đặt ${f} / ${s} / ${l} phút.`, 'success');
+  };
 
   const minutes = Math.floor(pomo.secondsLeft / 60);
   const seconds = pomo.secondsLeft % 60;
@@ -37,10 +61,7 @@ export default function PomodoroPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
       <div className="mb-5">
-        <h1 className="text-xl font-semibold tracking-tight">Đồng hồ tập trung Pomodoro</h1>
-        <p className="text-xs text-[var(--text-muted)]">
-          Khi hoàn thành một phiên, hệ thống tự động ghép vào khối &quot;Thời gian tự học&quot; trên Lịch (hoặc tạo khối mới nếu chưa có)
-        </p>
+        <h1 className="text-xl font-semibold tracking-tight">Pomodoro</h1>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1.15fr_1fr]">
@@ -134,30 +155,81 @@ export default function PomodoroPage() {
             )}
           </div>
 
-          {/* Cài đặt nhanh thời lượng */}
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2 border-t pt-4 text-xs">
-            <span className="text-[var(--text-muted)]">Cấu hình nhanh:</span>
-            {[
-              { label: '25 / 5', f: 25, s: 5, l: 15 },
-              { label: '50 / 10', f: 50, s: 10, l: 20 },
-              { label: '15 / 3', f: 15, s: 3, l: 10 },
-            ].map((preset) => (
+          {/* Cài đặt thời lượng nhanh & tùy ý */}
+          <div className="mt-6 w-full space-y-3 border-t pt-4 text-xs">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {[
+                { label: '25 / 5', f: 25, s: 5, l: 15 },
+                { label: '50 / 10', f: 50, s: 10, l: 20 },
+                { label: '15 / 3', f: 15, s: 3, l: 10 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    pomo.setConfig({ focus: preset.f, shortBreak: preset.s, longBreak: preset.l });
+                    updateProfile({
+                      pomodoro_focus_minutes: preset.f,
+                      pomodoro_short_break_minutes: preset.s,
+                      pomodoro_long_break_minutes: preset.l,
+                    });
+                  }}
+                  className={cn(
+                    'liquid-pill rounded-full border px-3 py-1',
+                    pomo.focusMinutes === preset.f
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                      : 'hover:bg-[var(--surface-muted)]'
+                  )}
+                >
+                  {preset.label} phút
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={applyCustomTime}
+              className="mx-auto flex max-w-md flex-wrap items-end justify-center gap-2"
+            >
+              <label className="flex flex-col gap-1 text-[11px] text-[var(--text-muted)]">
+                Tập trung
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={customFocus}
+                  onChange={(e) => setCustomFocus(Number(e.target.value) || 1)}
+                  className="w-20 rounded-xl border bg-[var(--surface-muted)]/50 px-2.5 py-1.5 text-center text-xs font-medium text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] text-[var(--text-muted)]">
+                Nghỉ ngắn
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={customShort}
+                  onChange={(e) => setCustomShort(Number(e.target.value) || 1)}
+                  className="w-20 rounded-xl border bg-[var(--surface-muted)]/50 px-2.5 py-1.5 text-center text-xs font-medium text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] text-[var(--text-muted)]">
+                Nghỉ dài
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={customLong}
+                  onChange={(e) => setCustomLong(Number(e.target.value) || 1)}
+                  className="w-20 rounded-xl border bg-[var(--surface-muted)]/50 px-2.5 py-1.5 text-center text-xs font-medium text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                />
+              </label>
               <button
-                key={preset.label}
-                type="button"
-                onClick={() =>
-                  pomo.setConfig({ focus: preset.f, shortBreak: preset.s, longBreak: preset.l })
-                }
-                className={cn(
-                  'rounded-full border px-3 py-1 transition',
-                  pomo.focusMinutes === preset.f
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-                    : 'hover:bg-[var(--surface-muted)]'
-                )}
+                type="submit"
+                className="liquid-pill rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-medium text-white"
               >
-                {preset.label} phút
+                Áp dụng
               </button>
-            ))}
+            </form>
           </div>
         </div>
 

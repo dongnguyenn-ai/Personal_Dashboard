@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { EventType } from '@/types/database';
+import type { BuiltinEventType, CustomEventType } from '@/types/database';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -43,17 +43,30 @@ export function fromLocalDateTimeInputValue(value: string): string {
   return new Date(value).toISOString();
 }
 
-export const EVENT_TYPE_CONFIG: Record<
-  EventType,
-  {
-    label: string;
-    defaultMinutes: number;
-    hasCost: boolean;
-    cardClass: string;
-    dotClass: string;
-    hex: string;
-  }
-> = {
+export interface ResolvedEventTypeConfig {
+  label: string;
+  defaultMinutes: number;
+  hasCost: boolean;
+  cardClass: string;
+  dotClass: string;
+  hex: string;
+  isCustom?: boolean;
+}
+
+export const BUILTIN_EVENT_TYPES: BuiltinEventType[] = [
+  'meditation',
+  'workout',
+  'meal',
+  'fixed_schedule',
+  'self_study',
+  'sleep',
+  'entertainment',
+  'personal',
+  'work',
+  'social',
+];
+
+export const EVENT_TYPE_CONFIG: Record<BuiltinEventType, ResolvedEventTypeConfig> = {
   meditation: {
     label: 'Tập thiền',
     defaultMinutes: 10,
@@ -108,7 +121,75 @@ export const EVENT_TYPE_CONFIG: Record<
     dotClass: 'bg-[#64748B]',
     hex: '#64748B',
   },
+  entertainment: {
+    label: 'Giải trí',
+    defaultMinutes: 60,
+    hasCost: true,
+    cardClass:
+      'bg-[#FDEBF3] border-[#F6C4DA] text-[#7D244C] dark:bg-[#381C29] dark:border-[#5E3046] dark:text-[#F6CFE1]',
+    dotClass: 'bg-[#DB2777]',
+    hex: '#DB2777',
+  },
+  personal: {
+    label: 'Cá nhân',
+    defaultMinutes: 60,
+    hasCost: true,
+    cardClass:
+      'bg-[#E6F7F7] border-[#B2E2E2] text-[#155252] dark:bg-[#162F30] dark:border-[#275153] dark:text-[#BCE7E7]',
+    dotClass: 'bg-[#0D9488]',
+    hex: '#0D9488',
+  },
+  work: {
+    label: 'Công việc',
+    defaultMinutes: 90,
+    hasCost: true,
+    cardClass:
+      'bg-[#ECF0FE] border-[#C5D2FB] text-[#22347A] dark:bg-[#1D2442] dark:border-[#313D6B] dark:text-[#CED9FA]',
+    dotClass: 'bg-[#4F46E5]',
+    hex: '#4F46E5',
+  },
+  social: {
+    label: 'Gặp gỡ',
+    defaultMinutes: 90,
+    hasCost: true,
+    cardClass:
+      'bg-[#FEEFE9] border-[#F8CDBB] text-[#7A3116] dark:bg-[#382119] dark:border-[#5F392A] dark:text-[#F9D5C6]',
+    dotClass: 'bg-[#EA580C]',
+    hex: '#EA580C',
+  },
 };
+
+export function getEventTypeConfig(
+  eventType: string,
+  customTypes: CustomEventType[] = []
+): ResolvedEventTypeConfig {
+  if (eventType in EVENT_TYPE_CONFIG) {
+    return EVENT_TYPE_CONFIG[eventType as BuiltinEventType];
+  }
+  const custom = customTypes.find((c) => c.id === eventType);
+  if (custom) {
+    return {
+      label: custom.label,
+      defaultMinutes: custom.defaultMinutes || 60,
+      hasCost: custom.hasCost,
+      cardClass:
+        'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text)]',
+      dotClass: 'bg-[var(--accent)]',
+      hex: custom.color || '#6366f1',
+      isCustom: true,
+    };
+  }
+  return {
+    label: eventType || 'Sự kiện',
+    defaultMinutes: 60,
+    hasCost: true,
+    cardClass:
+      'bg-[var(--surface-muted)] border-[var(--border)] text-[var(--text)]',
+    dotClass: 'bg-[#6366f1]',
+    hex: '#6366f1',
+    isCustom: true,
+  };
+}
 
 export const WORKOUT_SPORT_PRESETS = [
   'Bóng rổ',

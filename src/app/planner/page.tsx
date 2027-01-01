@@ -4,11 +4,11 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   Circle,
-  Plus,
   Target,
   Trash2,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { LiquidAddButton } from '@/components/ui/LiquidAddButton';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import {
   calculateGoalProgress,
@@ -103,20 +103,9 @@ export default function Planner12WeekPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Kế hoạch năm 12 tuần</h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Mục tiêu → Nhiệm vụ lớn → Việc cần làm gắn nhãn từ To-do · Phần trăm hoàn thành tự động tính
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setGoalModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" /> Thêm mục tiêu 12 tuần
-        </button>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight">Kế hoạch 12 tuần</h1>
+        <LiquidAddButton onClick={() => setGoalModalOpen(true)} ariaLabel="Thêm mục tiêu 12 tuần" />
       </div>
 
       {goals.length === 0 ? (

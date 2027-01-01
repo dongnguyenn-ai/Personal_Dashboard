@@ -9,27 +9,33 @@ import {
   ExternalLink,
   Leaf,
   Loader2,
+  MapPin,
   Plus,
+  Repeat,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { RichNoteEditor } from '@/components/ui/RichNoteEditor';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { GOOGLE_EVENT_COLORS, IconPicker } from '@/lib/icons';
 import { REMINDER_PRESETS, formatReminderOffset } from '@/lib/domain/calendar-drag';
+import { RECURRENCE_LABELS } from '@/lib/domain/calendar-recurrence';
 import type {
   CalendarEvent,
   EventType,
   MealSlot,
+  RecurrenceFrequency,
   SleepQuality,
   WorkoutIntensity,
 } from '@/types/database';
 import {
-  EVENT_TYPE_CONFIG,
+  BUILTIN_EVENT_TYPES,
   WORKOUT_SPORT_PRESETS,
   compressImageToDataUrl,
   fromLocalDateTimeInputValue,
+  getEventTypeConfig,
   isSafeHttpUrl,
   toLocalDateTimeInputValue,
 } from '@/lib/utils';
@@ -47,15 +53,6 @@ interface EventModalProps {
   initialType?: EventType;
   initialStartIso?: string;
 }
-
-const EVENT_TYPES: EventType[] = [
-  'meditation',
-  'workout',
-  'meal',
-  'fixed_schedule',
-  'self_study',
-  'sleep',
-];
 
 const MEAL_SLOT_LABELS: Record<MealSlot, string> = {
   breakfast: 'Bữa sáng',
@@ -76,6 +73,9 @@ export function EventModal({
     courses,
     tasks,
     pomodoroSessions,
+    customEventTypes,
+    addCustomEventType,
+    deleteCustomEventType,
     saveEvent,
     deleteEvent,
     toggleTaskDone,
@@ -84,8 +84,11 @@ export function EventModal({
 
   const [eventType, setEventType] = useState<EventType>(initialType);
   const [title, setTitle] = useState('');
+  const [location, setLocation] = useState('');
   const [startValue, setStartValue] = useState('');
   const [endValue, setEndValue] = useState('');
+  const [recurrenceFreq, setRecurrenceFreq] = useState<RecurrenceFrequency>('none');
+  const [recurrenceUntil, setRecurrenceUntil] = useState('');
   const [journalNote, setJournalNote] = useState('');
   const [costAmount, setCostAmount] = useState(0);
   const [courseId, setCourseId] = useState('');
@@ -95,6 +98,11 @@ export function EventModal({
   const [reminders, setReminders] = useState<number[]>([]);
   const [customReminderVal, setCustomReminderVal] = useState(15);
   const [customReminderUnit, setCustomReminderUnit] = useState<1 | 60 | 1440 | 10080>(1);
+
+  // Tạo nhanh loại sự kiện tùy chỉnh
+  const [showNewTypeForm, setShowNewTypeForm] = useState(false);
+  const [newTypeName, setNewTypeName] = useState('');
+  const [newTypeColor, setNewTypeColor] = useState('#6366f1');
 
   // Bữa ăn
   const [mealSlot, setMealSlot] = useState<MealSlot>('lunch');
@@ -123,12 +131,16 @@ export function EventModal({
 
   useEffect(() => {
     if (!open) return;
+    setShowNewTypeForm(false);
 
     if (editingEvent) {
       setEventType(editingEvent.event_type);
       setTitle(editingEvent.title);
+      setLocation(editingEvent.location ?? '');
       setStartValue(toLocalDateTimeInputValue(editingEvent.start_at));
       setEndValue(toLocalDateTimeInputValue(editingEvent.end_at));
+      setRecurrenceFreq(editingEvent.recurrence?.frequency ?? 'none');
+      setRecurrenceUntil(editingEvent.recurrence?.until ?? '');
       setJournalNote(editingEvent.journal_note);
       setCostAmount(editingEvent.cost_amount || 0);
       setCourseId(editingEvent.course_id || '');
@@ -186,13 +198,16 @@ export function EventModal({
     if (!initialStartIso) {
       baseStart.setMinutes(Math.ceil(baseStart.getMinutes() / 15) * 15, 0, 0);
     }
-    const defaultMins = EVENT_TYPE_CONFIG[initialType].defaultMinutes;
-    const baseEnd = new Date(baseStart.getTime() + defaultMins * 60_000);
+    const cfg = getEventTypeConfig(initialType, customEventTypes);
+    const baseEnd = new Date(baseStart.getTime() + cfg.defaultMinutes * 60_000);
 
     setEventType(initialType);
     setTitle(initialType === 'meditation' ? 'Tập thiền' : initialType === 'sleep' ? 'Giấc ngủ' : '');
+    setLocation('');
     setStartValue(toLocalDateTimeInputValue(baseStart.toISOString()));
     setEndValue(toLocalDateTimeInputValue(baseEnd.toISOString()));
+    setRecurrenceFreq('none');
+    setRecurrenceUntil('');
     setJournalNote('');
     setCostAmount(0);
     setCourseId('');
@@ -218,20 +233,37 @@ export function EventModal({
     setCaloriesBurned(0);
     setIntensity('medium');
     setSleepManualOverride(false);
-  }, [open, editingEvent, initialType, initialStartIso]);
+  }, [open, editingEvent, initialType, initialStartIso, customEventTypes]);
 
-  // Khi người dùng đổi loại sự kiện lúc tạo mới -> tự gợi ý thời lượng mặc định
+  const activeTypeConfig = useMemo(
+    () => getEventTypeConfig(eventType, customEventTypes),
+    [eventType, customEventTypes]
+  );
+
   const handleSelectType = (nextType: EventType) => {
     setEventType(nextType);
     if (!editingEvent && startValue) {
       const start = new Date(startValue);
-      const mins = EVENT_TYPE_CONFIG[nextType].defaultMinutes;
+      const mins = getEventTypeConfig(nextType, customEventTypes).defaultMinutes;
       const end = new Date(start.getTime() + mins * 60_000);
       setEndValue(toLocalDateTimeInputValue(end.toISOString()));
     }
   };
 
-  // Tự động gợi ý nhãn giấc ngủ khi thay đổi giờ ngủ / thức
+  const handleCreateCustomType = () => {
+    if (!newTypeName.trim()) return;
+    const created = addCustomEventType({
+      label: newTypeName.trim(),
+      color: newTypeColor,
+      defaultMinutes: 60,
+      hasCost: true,
+    });
+    setEventType(created.id);
+    setNewTypeName('');
+    setShowNewTypeForm(false);
+    pushToast(`Đã thêm loại "${created.label}".`, 'success');
+  };
+
   useEffect(() => {
     if (eventType !== 'sleep' || sleepManualOverride || !startValue || !endValue) return;
     const startIso = fromLocalDateTimeInputValue(startValue);
@@ -244,7 +276,14 @@ export function EventModal({
         profile.target_sleep_hours
       )
     );
-  }, [eventType, startValue, endValue, sleepManualOverride, profile.target_bedtime, profile.target_sleep_hours]);
+  }, [
+    eventType,
+    startValue,
+    endValue,
+    sleepManualOverride,
+    profile.target_bedtime,
+    profile.target_sleep_hours,
+  ]);
 
   const attachedPomodoros = useMemo(() => {
     if (!editingEvent) return [];
@@ -258,13 +297,13 @@ export function EventModal({
       const dataUrl = await compressImageToDataUrl(file);
       setMealImage(dataUrl);
     } catch {
-      pushToast('Không thể đọc ảnh bữa ăn. Hãy chọn tệp ảnh hợp lệ.', 'error');
+      pushToast('Không thể đọc ảnh bữa ăn.', 'error');
     }
   };
 
   const handleAnalyzeMealAi = async () => {
     if (!mealImage && !dishName.trim()) {
-      pushToast('Hãy tải ảnh bữa ăn hoặc nhập tên món trước khi phân tích AI.', 'error');
+      pushToast('Hãy tải ảnh bữa ăn hoặc nhập tên món trước.', 'error');
       return;
     }
     setLoadingAi(true);
@@ -291,7 +330,7 @@ export function EventModal({
       setSugar(Number(data.sugar_g) || 0);
       setMealAiNote(data.confidence_note || '');
       setMealAiEstimated(true);
-      pushToast('Đã nhận diện xong dinh dưỡng bằng Gemini AI. Bạn hãy kiểm tra và sửa nếu cần.', 'success');
+      pushToast('Đã phân tích dinh dưỡng bằng AI.', 'success');
     } catch {
       pushToast('Lỗi kết nối tới tuyến AI.', 'error');
     } finally {
@@ -312,7 +351,7 @@ export function EventModal({
 
   const handleAnalyzeWorkoutAi = async () => {
     if (!workoutImage) {
-      pushToast('Hãy chọn ảnh chụp màn hình buổi tập (Lyfta, Google Fit...) trước.', 'error');
+      pushToast('Hãy chọn ảnh chụp màn hình buổi tập trước.', 'error');
       return;
     }
     setLoadingAi(true);
@@ -335,7 +374,7 @@ export function EventModal({
       if (data.note) {
         setJournalNote((prev) => (prev ? `${prev}\n${data.note}` : data.note));
       }
-      pushToast('Đã đọc chỉ số buổi tập từ ảnh thành công!', 'success');
+      pushToast('Đã đọc chỉ số buổi tập từ ảnh!', 'success');
     } catch {
       pushToast('Lỗi kết nối tới tuyến AI.', 'error');
     } finally {
@@ -380,9 +419,9 @@ export function EventModal({
         ? dishName.trim() || MEAL_SLOT_LABELS[mealSlot]
         : eventType === 'workout'
           ? sportName.trim() || 'Tập thể dục'
-          : EVENT_TYPE_CONFIG[eventType].label;
+          : activeTypeConfig.label;
 
-    const finalCost = EVENT_TYPE_CONFIG[eventType].hasCost ? Math.max(0, costAmount) : 0;
+    const finalCost = activeTypeConfig.hasCost ? Math.max(0, costAmount) : 0;
 
     saveEvent({
       id: editingEvent?.id,
@@ -390,6 +429,15 @@ export function EventModal({
       event_type: eventType,
       start_at: startIso,
       end_at: endIso,
+      location: location.trim() || undefined,
+      recurrence:
+        recurrenceFreq === 'none'
+          ? null
+          : {
+              frequency: recurrenceFreq,
+              interval: 1,
+              until: recurrenceUntil || null,
+            },
       journal_note: journalNote.trim(),
       cost_amount: finalCost,
       icon,
@@ -434,9 +482,7 @@ export function EventModal({
     });
 
     pushToast(
-      `${editingEvent ? 'Đã cập nhật' : 'Đã thêm'} "${title.trim() || fallbackTitle}"${
-        finalCost > 0 ? ' và đồng bộ sang Sổ chi tiêu' : ''
-      }.`,
+      `${editingEvent ? 'Đã cập nhật' : 'Đã thêm'} "${title.trim() || fallbackTitle}".`,
       'success'
     );
     onClose();
@@ -445,7 +491,7 @@ export function EventModal({
   const handleDelete = () => {
     if (!editingEvent) return;
     deleteEvent(editingEvent.id);
-    pushToast('Đã xóa sự kiện khỏi Lịch.', 'info');
+    pushToast('Đã xóa sự kiện.', 'info');
     onClose();
   };
 
@@ -455,134 +501,237 @@ export function EventModal({
       : 0;
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={editingEvent ? 'Chỉnh sửa sự kiện' : 'Thêm sự kiện mới vào Lịch'}
-      subtitle="Mỗi sự kiện đều kèm phần ghi nhật ký và tự đồng bộ chi tiêu nếu có giá tiền"
-      size="lg"
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* Chọn loại sự kiện */}
-        <div className="flex flex-wrap gap-1.5">
-          {EVENT_TYPES.map((type) => {
-            const cfg = EVENT_TYPE_CONFIG[type];
-            const active = eventType === type;
-            return (
+    <Modal open={open} onClose={onClose} size="lg">
+      <form onSubmit={handleSubmit} className="space-y-4 pt-1">
+        {/* Tiêu đề sự kiện lớn ở ngay đầu (placeholder tự biến mất khi nhập) */}
+        <input
+          type="text"
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Tiêu đề sự kiện"
+          aria-label="Tiêu đề sự kiện"
+          className="w-full border-b-2 border-[var(--border)] bg-transparent pb-2 pr-8 text-2xl font-semibold tracking-tight outline-none transition placeholder:text-[var(--text-muted)]/60 focus:border-[var(--accent)]"
+        />
+
+        {/* Chọn loại sự kiện (10 loại có sẵn + tự tạo thêm) */}
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-1.5">
+            {BUILTIN_EVENT_TYPES.map((type) => {
+              const cfg = getEventTypeConfig(type);
+              const active = eventType === type;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => handleSelectType(type)}
+                  className={`liquid-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
+                    active
+                      ? `${cfg.cardClass} font-semibold shadow-xs`
+                      : 'bg-[var(--surface-muted)]/50 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
+                  }`}
+                >
+                  <span className={`h-2 w-2 rounded-full ${cfg.dotClass}`} />
+                  {cfg.label}
+                </button>
+              );
+            })}
+
+            {customEventTypes.map((ct) => {
+              const active = eventType === ct.id;
+              return (
+                <span key={ct.id} className="inline-flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectType(ct.id)}
+                    style={
+                      active
+                        ? { borderColor: ct.color, backgroundColor: `${ct.color}22`, color: ct.color }
+                        : undefined
+                    }
+                    className={`liquid-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
+                      active
+                        ? 'font-semibold shadow-xs'
+                        : 'bg-[var(--surface-muted)]/50 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: ct.color }}
+                    />
+                    {ct.label}
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteCustomEventType(ct.id);
+                        if (eventType === ct.id) setEventType('personal');
+                      }}
+                      className="ml-0.5 opacity-60 hover:text-rose-600 hover:opacity-100"
+                      title="Xóa loại này"
+                    >
+                      <X className="h-3 w-3" />
+                    </span>
+                  </button>
+                </span>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setShowNewTypeForm((v) => !v)}
+              className="liquid-pill inline-flex items-center gap-1 rounded-full border border-dashed px-3 py-1 text-xs text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+            >
+              <Plus className="h-3 w-3" /> Tạo loại
+            </button>
+          </div>
+
+          {showNewTypeForm && (
+            <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-2xl border bg-[var(--surface-muted)]/50 p-2.5">
+              <input
+                type="text"
+                value={newTypeName}
+                onChange={(e) => setNewTypeName(e.target.value)}
+                placeholder="Tên loại mới (vd: Gia đình, Đọc sách...)"
+                className="min-w-[160px] flex-1 rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs outline-none focus:border-[var(--accent)]"
+              />
+              <input
+                type="color"
+                value={newTypeColor}
+                onChange={(e) => setNewTypeColor(e.target.value)}
+                className="h-8 w-10 cursor-pointer rounded-lg border bg-transparent"
+              />
               <button
-                key={type}
                 type="button"
-                onClick={() => handleSelectType(type)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${
-                  active
-                    ? `${cfg.cardClass} font-semibold shadow-xs`
-                    : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
-                }`}
+                onClick={handleCreateCustomType}
+                className="liquid-pill rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white"
               >
-                <span className={`h-2 w-2 rounded-full ${cfg.dotClass}`} />
-                {cfg.label}
+                Lưu
               </button>
-            );
-          })}
+            </div>
+          )}
         </div>
 
-        {/* Tiêu đề & Khoảng thời gian */}
-        <div>
-          <label className="mb-1 block text-xs font-medium">Tiêu đề sự kiện</label>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={`Ví dụ: ${EVENT_TYPE_CONFIG[eventType].label}...`}
-            className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
-          />
-        </div>
-
+        {/* Khoảng thời gian */}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium">Bắt đầu</label>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Bắt đầu</label>
             <input
               type="datetime-local"
               required
               value={startValue}
               onChange={(e) => setStartValue(e.target.value)}
-              className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+              className="w-full rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium">Kết thúc</label>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Kết thúc</label>
             <input
               type="datetime-local"
               required
               value={endValue}
               onChange={(e) => setEndValue(e.target.value)}
-              className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+              className="w-full rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+            />
+          </div>
+        </div>
+
+        {/* Lặp lại & Vị trí */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center gap-2 rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-1.5">
+            <Repeat className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+            <select
+              value={recurrenceFreq}
+              onChange={(e) => setRecurrenceFreq(e.target.value as RecurrenceFrequency)}
+              className="flex-1 bg-transparent py-0.5 text-xs outline-none"
+              aria-label="Lặp lại"
+            >
+              {(Object.keys(RECURRENCE_LABELS) as RecurrenceFrequency[]).map((f) => (
+                <option key={f} value={f} className="bg-[var(--bg)] text-[var(--text)]">
+                  {RECURRENCE_LABELS[f]}
+                </option>
+              ))}
+            </select>
+            {recurrenceFreq !== 'none' && (
+              <input
+                type="date"
+                value={recurrenceUntil}
+                onChange={(e) => setRecurrenceUntil(e.target.value)}
+                title="Lặp đến ngày (tùy chọn)"
+                className="w-32 rounded-lg border bg-[var(--surface)] px-1.5 py-0.5 text-[11px] outline-none"
+              />
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-1.5">
+            <MapPin className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="Thêm vị trí"
+              className="flex-1 bg-transparent py-0.5 text-sm outline-none"
             />
           </div>
         </div>
 
         {/* Tùy chọn riêng: Tập thiền */}
         {eventType === 'meditation' && (
-          <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-            <span>Mở không gian thiên nhiên có tiếng ồn trắng và nhạc YouTube / Spotify.</span>
+          <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+            <span>Không gian thiền</span>
             <Link
               href="/meditation"
               onClick={onClose}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#2f6f5e] px-3 py-1.5 font-medium text-white hover:opacity-90"
+              className="liquid-pill inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 font-medium text-white"
             >
-              <Leaf className="h-3.5 w-3.5" /> Mở trang Thiền
+              <Leaf className="h-3.5 w-3.5" /> Mở
             </Link>
           </div>
         )}
 
         {/* Tùy chọn riêng: Bữa ăn + AI */}
         {eventType === 'meal' && (
-          <div className="space-y-3 rounded-xl border bg-[var(--surface-muted)]/50 p-3.5">
+          <div className="space-y-3 rounded-2xl border bg-[var(--surface-muted)]/40 p-3.5">
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium">Bữa ăn</label>
-                <select
-                  value={mealSlot}
-                  onChange={(e) => setMealSlot(e.target.value as MealSlot)}
-                  className="w-full rounded-lg border bg-[var(--surface)] px-3 py-2 text-sm outline-none"
-                >
-                  {Object.entries(MEAL_SLOT_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Tên món ăn</label>
-                <input
-                  type="text"
-                  value={dishName}
-                  onChange={(e) => setDishName(e.target.value)}
-                  placeholder="Ví dụ: Bún bò Huế, cơm tấm..."
-                  className="w-full rounded-lg border bg-[var(--surface)] px-3 py-2 text-sm outline-none"
-                />
-              </div>
+              <select
+                value={mealSlot}
+                onChange={(e) => setMealSlot(e.target.value as MealSlot)}
+                className="w-full rounded-xl border bg-[var(--surface)] px-3 py-2 text-sm outline-none"
+              >
+                {Object.entries(MEAL_SLOT_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={dishName}
+                onChange={(e) => setDishName(e.target.value)}
+                placeholder="Tên món ăn"
+                className="w-full rounded-xl border bg-[var(--surface)] px-3 py-2 text-sm outline-none"
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]">
+              <label className="liquid-pill inline-flex cursor-pointer items-center gap-1.5 rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium">
                 <Camera className="h-3.5 w-3.5" />
-                {mealImage ? 'Đổi ảnh bữa ăn' : 'Chèn / chụp ảnh bữa ăn'}
+                {mealImage ? 'Đổi ảnh' : 'Ảnh bữa ăn'}
                 <input type="file" accept="image/*" onChange={handleUploadMealImage} className="hidden" />
               </label>
               <button
                 type="button"
                 onClick={handleAnalyzeMealAi}
                 disabled={loadingAi}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2f6f5e] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60"
+                className="liquid-pill inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
               >
                 {loadingAi ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="h-3.5 w-3.5" />
                 )}
-                Phân tích dinh dưỡng bằng Gemini AI
+                Phân tích AI
               </button>
             </div>
 
@@ -590,22 +739,22 @@ export function EventModal({
               <img
                 src={mealImage}
                 alt="Ảnh bữa ăn"
-                className="max-h-44 w-full rounded-lg border object-cover"
+                className="max-h-44 w-full rounded-xl border object-cover"
               />
             )}
 
             {mealAiNote && (
-              <p className="rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                Ghi chú từ AI: {mealAiNote} (bạn có thể chỉnh lại các số bên dưới trước khi lưu)
+              <p className="rounded-xl bg-amber-50 px-3 py-1.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                {mealAiNote}
               </p>
             )}
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {[
-                { label: 'Calo (kcal)', val: calories, set: setCalories },
+                { label: 'Calo', val: calories, set: setCalories },
                 { label: 'Tinh bột (g)', val: carbs, set: setCarbs },
                 { label: 'Đạm (g)', val: protein, set: setProtein },
-                { label: 'Chất béo (g)', val: fat, set: setFat },
+                { label: 'Béo (g)', val: fat, set: setFat },
                 { label: 'Đường (g)', val: sugar, set: setSugar },
               ].map((field) => (
                 <div key={field.label}>
@@ -618,7 +767,7 @@ export function EventModal({
                     step={0.1}
                     value={field.val}
                     onChange={(e) => field.set(Number(e.target.value) || 0)}
-                    className="w-full rounded-lg border bg-[var(--surface)] px-2 py-1.5 text-xs font-medium outline-none"
+                    className="w-full rounded-xl border bg-[var(--surface)] px-2 py-1.5 text-xs font-medium outline-none"
                   />
                 </div>
               ))}
@@ -628,88 +777,72 @@ export function EventModal({
 
         {/* Tùy chọn riêng: Tập thể dục */}
         {eventType === 'workout' && (
-          <div className="space-y-3 rounded-xl border bg-[var(--surface-muted)]/50 p-3.5">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium">Bộ môn tập (chọn hoặc tự nhập)</label>
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {WORKOUT_SPORT_PRESETS.map((sport) => (
-                  <button
-                    key={sport}
-                    type="button"
-                    onClick={() => setSportName(sport)}
-                    className={`rounded-full border px-2.5 py-0.5 text-xs transition ${
-                      sportName === sport
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-                        : 'bg-[var(--surface)] hover:bg-[var(--surface-muted)]'
-                    }`}
-                  >
-                    {sport}
-                  </button>
-                ))}
-              </div>
-              <input
-                type="text"
-                value={sportName}
-                onChange={(e) => setSportName(e.target.value)}
-                placeholder="Hoặc nhập tên môn tập khác..."
-                className="w-full rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium">Calo tiêu thụ (kcal)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={caloriesBurned}
-                  onChange={(e) => setCaloriesBurned(Number(e.target.value) || 0)}
-                  className="w-full rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Cường độ</label>
-                <select
-                  value={intensity}
-                  onChange={(e) => setIntensity(e.target.value as WorkoutIntensity)}
-                  className="w-full rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
+          <div className="space-y-3 rounded-2xl border bg-[var(--surface-muted)]/40 p-3.5">
+            <div className="flex flex-wrap gap-1.5">
+              {WORKOUT_SPORT_PRESETS.map((sport) => (
+                <button
+                  key={sport}
+                  type="button"
+                  onClick={() => setSportName(sport)}
+                  className={`liquid-pill rounded-full border px-2.5 py-0.5 text-xs ${
+                    sportName === sport
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
+                      : 'bg-[var(--surface)]'
+                  }`}
                 >
-                  <option value="low">Nhẹ nhàng</option>
-                  <option value="medium">Trung bình</option>
-                  <option value="high">Cường độ cao</option>
-                </select>
-              </div>
+                  {sport}
+                </button>
+              ))}
             </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium">
-                Đường dẫn buổi tập bên ngoài (Lyfta, Strava, Google Fit...)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  value={workoutExternalUrl}
-                  onChange={(e) => setWorkoutExternalUrl(e.target.value)}
-                  placeholder="https://www.strava.com/activities/..."
-                  className="flex-1 rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
-                />
-                {workoutExternalUrl && isSafeHttpUrl(workoutExternalUrl) && (
-                  <a
-                    href={workoutExternalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border bg-[var(--surface)] px-2.5 text-xs hover:bg-[var(--surface-muted)]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" /> Mở
-                  </a>
-                )}
-              </div>
+            <input
+              type="text"
+              value={sportName}
+              onChange={(e) => setSportName(e.target.value)}
+              placeholder="Tên môn tập"
+              className="w-full rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                type="number"
+                min={0}
+                value={caloriesBurned}
+                onChange={(e) => setCaloriesBurned(Number(e.target.value) || 0)}
+                placeholder="Calo tiêu thụ"
+                className="w-full rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
+              />
+              <select
+                value={intensity}
+                onChange={(e) => setIntensity(e.target.value as WorkoutIntensity)}
+                className="w-full rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
+              >
+                <option value="low">Nhẹ nhàng</option>
+                <option value="medium">Trung bình</option>
+                <option value="high">Cường độ cao</option>
+              </select>
             </div>
-
+            <div className="flex gap-2">
+              <input
+                type="url"
+                value={workoutExternalUrl}
+                onChange={(e) => setWorkoutExternalUrl(e.target.value)}
+                placeholder="https://www.strava.com/activities/..."
+                className="flex-1 rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
+              />
+              {workoutExternalUrl && isSafeHttpUrl(workoutExternalUrl) && (
+                <a
+                  href={workoutExternalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-xl border bg-[var(--surface)] px-2.5 text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--surface-muted)]">
+              <label className="liquid-pill inline-flex cursor-pointer items-center gap-1.5 rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium">
                 <Camera className="h-3.5 w-3.5" />
-                {workoutImage ? 'Đổi ảnh buổi tập' : 'Chèn ảnh buổi tập / ảnh chụp app'}
+                {workoutImage ? 'Đổi ảnh' : 'Ảnh buổi tập'}
                 <input type="file" accept="image/*" onChange={handleUploadWorkoutImage} className="hidden" />
               </label>
               {workoutImage && (
@@ -717,23 +850,22 @@ export function EventModal({
                   type="button"
                   onClick={handleAnalyzeWorkoutAi}
                   disabled={loadingAi}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#2f6f5e] px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60"
+                  className="liquid-pill inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60"
                 >
                   {loadingAi ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
-                  Đọc chỉ số từ ảnh bằng AI
+                  Đọc chỉ số AI
                 </button>
               )}
             </div>
-
             {workoutImage && (
               <img
                 src={workoutImage}
                 alt="Ảnh buổi tập"
-                className="max-h-44 w-full rounded-lg border object-cover"
+                className="max-h-44 w-full rounded-xl border object-cover"
               />
             )}
           </div>
@@ -741,85 +873,76 @@ export function EventModal({
 
         {/* Tùy chọn riêng: Thời gian tự học & Lịch học cố định */}
         {(eventType === 'self_study' || eventType === 'fixed_schedule') && (
-          <div className="space-y-3 rounded-xl border bg-[var(--surface-muted)]/50 p-3.5">
-            <div>
-              <label className="mb-1 block text-xs font-medium">Môn học liên kết (tùy chọn)</label>
-              <select
-                value={courseId}
-                onChange={(e) => setCourseId(e.target.value)}
-                className="w-full rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
-              >
-                <option value="">-- Không gắn môn học --</option>
-                {courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code ? `${c.code} — ` : ''}
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="space-y-3 rounded-2xl border bg-[var(--surface-muted)]/40 p-3.5">
+            <select
+              value={courseId}
+              onChange={(e) => setCourseId(e.target.value)}
+              className="w-full rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-sm outline-none"
+            >
+              <option value="">-- Môn học (tùy chọn) --</option>
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code ? `${c.code} — ` : ''}
+                  {c.name}
+                </option>
+              ))}
+            </select>
 
             {eventType === 'self_study' && (
-              <div>
-                <label className="mb-1.5 block text-xs font-medium">
-                  Việc cần làm sẽ xử lý trong khung giờ này
-                </label>
-                <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border bg-[var(--surface)] p-2">
-                  {tasks.length === 0 && (
-                    <p className="text-xs text-[var(--text-muted)]">Chưa có việc nào trong To-do.</p>
-                  )}
-                  {tasks
-                    .filter((t) => t.status !== 'done' || linkedTaskIds.includes(t.id))
-                    .map((task) => {
-                      const checked = linkedTaskIds.includes(task.id);
-                      return (
-                        <div
-                          key={task.id}
-                          className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs hover:bg-[var(--surface-muted)]"
-                        >
-                          <label className="flex flex-1 cursor-pointer items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleLinkedTask(task.id)}
-                              className="accent-[var(--accent)]"
-                            />
-                            <span className={task.status === 'done' ? 'line-through opacity-60' : ''}>
-                              {task.title}
-                            </span>
-                          </label>
-                          {checked && (
-                            <button
-                              type="button"
-                              onClick={() => toggleTaskDone(task.id)}
-                              title="Đánh dấu hoàn thành việc này"
-                              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] ${
-                                task.status === 'done'
-                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
-                                  : 'border text-[var(--text-muted)] hover:bg-[var(--surface)]'
-                              }`}
-                            >
-                              <Check className="h-3 w-3" />
-                              {task.status === 'done' ? 'Xong' : 'Hoàn tất'}
-                            </button>
-                          )}
-                        </div>
-                      );
-                    })}
-                </div>
+              <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border bg-[var(--surface)] p-2">
+                {tasks.length === 0 && (
+                  <p className="text-xs text-[var(--text-muted)]">Chưa có việc nào.</p>
+                )}
+                {tasks
+                  .filter((t) => t.status !== 'done' || linkedTaskIds.includes(t.id))
+                  .map((task) => {
+                    const checked = linkedTaskIds.includes(task.id);
+                    return (
+                      <div
+                        key={task.id}
+                        className="flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs hover:bg-[var(--surface-muted)]"
+                      >
+                        <label className="flex flex-1 cursor-pointer items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleLinkedTask(task.id)}
+                            className="accent-[var(--accent)]"
+                          />
+                          <span className={task.status === 'done' ? 'line-through opacity-60' : ''}>
+                            {task.title}
+                          </span>
+                        </label>
+                        {checked && (
+                          <button
+                            type="button"
+                            onClick={() => toggleTaskDone(task.id)}
+                            className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] ${
+                              task.status === 'done'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                                : 'border text-[var(--text-muted)]'
+                            }`}
+                          >
+                            <Check className="h-3 w-3" />
+                            {task.status === 'done' ? 'Xong' : 'Hoàn tất'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
             )}
 
             {attachedPomodoros.length > 0 && (
-              <div className="rounded-lg bg-[var(--surface)] p-2.5 text-xs">
+              <div className="rounded-xl bg-[var(--surface)] p-2.5 text-xs">
                 <div className="mb-1 font-medium">
-                  Phiên Pomodoro đã ghi ({attachedPomodoros.length} phiên ·{' '}
-                  {attachedPomodoros.reduce((s, p) => s + p.focus_minutes, 0)} phút)
+                  Pomodoro: {attachedPomodoros.length} phiên ·{' '}
+                  {attachedPomodoros.reduce((s, p) => s + p.focus_minutes, 0)} phút
                 </div>
                 <ul className="space-y-0.5 text-[var(--text-muted)]">
                   {attachedPomodoros.map((p) => (
                     <li key={p.id}>
-                      • {p.label} — {p.focus_minutes} phút
+                      • {p.label} — {p.focus_minutes}p
                     </li>
                   ))}
                 </ul>
@@ -830,10 +953,10 @@ export function EventModal({
 
         {/* Tùy chọn riêng: Giấc ngủ */}
         {eventType === 'sleep' && (
-          <div className="space-y-2 rounded-xl border bg-[var(--surface-muted)]/50 p-3.5">
+          <div className="space-y-2 rounded-2xl border bg-[var(--surface-muted)]/40 p-3.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium">Đánh giá chất lượng giấc ngủ</span>
-              <span className="text-[var(--text-muted)]">Thời lượng: {sleepHours} giờ</span>
+              <span className="font-medium">Chất lượng giấc ngủ</span>
+              <span className="text-[var(--text-muted)]">{sleepHours} giờ</span>
             </div>
             <div className="grid gap-1.5 sm:grid-cols-2">
               {(Object.keys(SLEEP_QUALITY_META) as SleepQuality[]).map((key) => {
@@ -847,10 +970,10 @@ export function EventModal({
                       setSleepQuality(key);
                       setSleepManualOverride(true);
                     }}
-                    className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                    className={`liquid-pill rounded-xl border px-3 py-2 text-left text-xs ${
                       active
                         ? `${meta.badgeClass} font-medium`
-                        : 'bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
+                        : 'bg-[var(--surface)] text-[var(--text-muted)]'
                     }`}
                   >
                     {meta.label}
@@ -861,90 +984,81 @@ export function EventModal({
           </div>
         )}
 
-        {/* Giá tiền (nếu loại sự kiện hỗ trợ chi phí) */}
-        {EVENT_TYPE_CONFIG[eventType].hasCost && (
+        {/* Giá tiền */}
+        {activeTypeConfig.hasCost && (
           <div>
-            <label className="mb-1 block text-xs font-medium">
-              Giá tiền phát sinh (đ, tùy chọn)
-            </label>
             <input
               type="number"
               min={0}
               step={1000}
               value={costAmount || ''}
               onChange={(e) => setCostAmount(Number(e.target.value) || 0)}
-              placeholder="Ví dụ: 35000 (tự động đồng bộ sang Sổ chi tiêu)"
-              className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+              placeholder="Giá tiền (đ, tùy chọn)"
+              className="w-full rounded-xl border bg-[var(--surface-muted)]/35 px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
             />
           </div>
         )}
 
-        {/* Tùy biến Google Calendar: Icon, Màu sắc, Thông báo không giới hạn */}
-        <div className="space-y-3 rounded-xl border bg-[var(--surface-muted)]/35 p-3.5">
-          <div>
-            <label className="mb-1.5 block text-xs font-medium">Biểu tượng sự kiện</label>
-            <IconPicker
-              value={icon}
-              onChange={setIcon}
-              allowClear
-              accentColor={color ?? undefined}
-            />
-          </div>
+        {/* Ghi chú có định dạng (in đậm, nghiêng, gạch dưới, danh sách, liên kết) */}
+        <RichNoteEditor
+          value={journalNote}
+          onChange={setJournalNote}
+          placeholder="Ghi chú..."
+        />
 
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-xs font-medium">Màu sắc sự kiện</label>
-              {color && (
+        {/* Biểu tượng, Màu sắc, Thông báo không giới hạn */}
+        <div className="space-y-3 rounded-2xl border bg-[var(--surface-muted)]/30 p-3.5">
+          <IconPicker
+            value={icon}
+            onChange={setIcon}
+            allowClear
+            accentColor={color ?? undefined}
+          />
+
+          <div className="flex flex-wrap items-center gap-2">
+            {GOOGLE_EVENT_COLORS.map((swatch) => {
+              const active = color?.toLowerCase() === swatch.hex.toLowerCase();
+              return (
                 <button
+                  key={swatch.hex}
                   type="button"
-                  onClick={() => setColor(null)}
-                  className="text-[11px] text-[var(--text-muted)] underline hover:text-[var(--text)]"
+                  onClick={() => setColor(swatch.hex)}
+                  title={swatch.name}
+                  aria-label={swatch.name}
+                  style={{ backgroundColor: swatch.hex }}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full transition hover:scale-110 ${
+                    active ? 'ring-2 ring-[var(--text)] ring-offset-2' : ''
+                  }`}
                 >
-                  Đặt lại mặc định
+                  {active && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
                 </button>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {GOOGLE_EVENT_COLORS.map((swatch) => {
-                const active = color?.toLowerCase() === swatch.hex.toLowerCase();
-                return (
-                  <button
-                    key={swatch.hex}
-                    type="button"
-                    onClick={() => setColor(swatch.hex)}
-                    title={swatch.name}
-                    aria-label={swatch.name}
-                    style={{ backgroundColor: swatch.hex }}
-                    className={`flex h-6 w-6 items-center justify-center rounded-full transition hover:scale-110 ${
-                      active ? 'ring-2 ring-offset-2 ring-[var(--text)]' : ''
-                    }`}
-                  >
-                    {active && <Check className="h-3.5 w-3.5 text-white drop-shadow" />}
-                  </button>
-                );
-              })}
-              <label
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full border bg-[var(--surface)] px-2.5 py-0.5 text-[11px] hover:bg-[var(--surface-muted)]"
-                title="Chọn màu tùy ý"
+              );
+            })}
+            <label
+              className="liquid-pill inline-flex cursor-pointer items-center gap-1 rounded-full border bg-[var(--surface)] px-2.5 py-0.5 text-[11px]"
+              title="Màu tùy ý"
+            >
+              <input
+                type="color"
+                value={color || activeTypeConfig.hex}
+                onChange={(e) => setColor(e.target.value)}
+                className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+              />
+            </label>
+            {color && (
+              <button
+                type="button"
+                onClick={() => setColor(null)}
+                className="text-[11px] text-[var(--text-muted)] underline"
               >
-                <input
-                  type="color"
-                  value={color || EVENT_TYPE_CONFIG[eventType].hex}
-                  onChange={(e) => setColor(e.target.value)}
-                  className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
-                />
-                Tùy chọn
-              </label>
-            </div>
+                Mặc định
+              </button>
+            )}
           </div>
 
           <div className="space-y-2">
-            <label className="flex items-center gap-1.5 text-xs font-medium">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Bell className="h-3.5 w-3.5 text-[var(--accent)]" />
-              Thông báo nhắc trước (không giới hạn số lượng)
-            </label>
-
-            <div className="flex flex-wrap gap-1.5">
               {REMINDER_PRESETS.map((preset) => {
                 const exists = reminders.includes(preset.minutes);
                 return (
@@ -954,10 +1068,10 @@ export function EventModal({
                     onClick={() =>
                       exists ? removeReminder(preset.minutes) : addReminder(preset.minutes)
                     }
-                    className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                    className={`liquid-pill rounded-full border px-2.5 py-0.5 text-[11px] ${
                       exists
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-                        : 'bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
+                        : 'bg-[var(--surface)] text-[var(--text-muted)]'
                     }`}
                   >
                     {exists ? '✓ ' : '+ '}
@@ -973,14 +1087,14 @@ export function EventModal({
                 min={1}
                 value={customReminderVal}
                 onChange={(e) => setCustomReminderVal(Math.max(1, Number(e.target.value) || 1))}
-                className="w-20 rounded-lg border bg-[var(--surface)] px-2.5 py-1 text-xs outline-none"
+                className="w-18 rounded-xl border bg-[var(--surface)] px-2.5 py-1 text-xs outline-none"
               />
               <select
                 value={customReminderUnit}
                 onChange={(e) =>
                   setCustomReminderUnit(Number(e.target.value) as 1 | 60 | 1440 | 10080)
                 }
-                className="rounded-lg border bg-[var(--surface)] px-2.5 py-1 text-xs outline-none"
+                className="rounded-xl border bg-[var(--surface)] px-2.5 py-1 text-xs outline-none"
               >
                 <option value={1}>phút</option>
                 <option value={60}>giờ</option>
@@ -990,18 +1104,18 @@ export function EventModal({
               <button
                 type="button"
                 onClick={handleAddCustomReminder}
-                className="inline-flex items-center gap-1 rounded-lg border bg-[var(--surface)] px-3 py-1 text-xs font-medium hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                className="liquid-pill inline-flex items-center gap-1 rounded-xl border bg-[var(--surface)] px-3 py-1 text-xs font-medium"
               >
-                <Plus className="h-3 w-3" /> Thêm thông báo
+                <Plus className="h-3 w-3" /> Thêm
               </button>
             </div>
 
             {reminders.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
+              <div className="flex flex-wrap gap-1.5">
                 {reminders.map((m) => (
                   <span
                     key={m}
-                    className="animate-pop-in inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium shadow-xs ring-1 ring-[var(--border)]"
+                    className="animate-pop-in inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium ring-1 ring-[var(--border)]"
                   >
                     <Bell className="h-2.5 w-2.5 text-[var(--accent)]" />
                     {formatReminderOffset(m)}
@@ -1020,27 +1134,13 @@ export function EventModal({
           </div>
         </div>
 
-        {/* Ghi chú nhật ký */}
-        <div>
-          <label className="mb-1 block text-xs font-medium">
-            Ghi chú nhật ký trong khoảng thời gian này
-          </label>
-          <textarea
-            rows={3}
-            value={journalNote}
-            onChange={(e) => setJournalNote(e.target.value)}
-            placeholder="Hôm nay bạn cảm thấy thế nào trong khung giờ này?"
-            className="w-full rounded-lg border bg-transparent px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
-          />
-        </div>
-
         {/* Nút thao tác */}
         <div className="flex items-center justify-between gap-2 border-t pt-3">
           {editingEvent ? (
             <button
               type="button"
               onClick={handleDelete}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/40"
+              className="liquid-pill inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/40"
             >
               <Trash2 className="h-3.5 w-3.5" /> Xóa
             </button>
@@ -1051,15 +1151,15 @@ export function EventModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border px-4 py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
+              className="liquid-pill rounded-xl border px-4 py-2 text-xs font-medium hover:bg-[var(--surface-muted)]"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90"
+              className="liquid-pill rounded-xl bg-[var(--accent)] px-5 py-2 text-xs font-medium text-white shadow-sm"
             >
-              {editingEvent ? 'Lưu thay đổi' : 'Thêm vào Lịch'}
+              Lưu
             </button>
           </div>
         </div>

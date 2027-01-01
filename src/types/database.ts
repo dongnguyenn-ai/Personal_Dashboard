@@ -1,10 +1,32 @@
-export type EventType =
+export type BuiltinEventType =
   | 'meditation'
   | 'workout'
   | 'meal'
   | 'fixed_schedule'
   | 'self_study'
-  | 'sleep';
+  | 'sleep'
+  | 'entertainment'
+  | 'personal'
+  | 'work'
+  | 'social';
+
+export type EventType = BuiltinEventType | (string & {});
+
+export type RecurrenceFrequency = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+export interface EventRecurrence {
+  frequency: RecurrenceFrequency;
+  interval?: number;
+  until?: string | null; // YYYY-MM-DD
+}
+
+export interface CustomEventType {
+  id: string;
+  label: string;
+  color: string;
+  defaultMinutes: number;
+  hasCost: boolean;
+}
 
 export type QuickAddType = EventType | 'water';
 
@@ -116,6 +138,9 @@ export interface CalendarEvent {
   end_at: string; // ISO string
   journal_note: string;
   cost_amount: number;
+  location?: string;
+  recurrence?: EventRecurrence | null;
+  recurrence_master_id?: string; // chỉ dùng cho các lần lặp hiển thị trên lịch
   icon?: string | null;
   color?: string | null;
   reminders?: number[]; // số phút báo trước start_at (tùy ý số lượng)
@@ -277,5 +302,6 @@ export interface AppSnapshot {
   habits: Habit[];
   habitLogs: HabitLog[];
   pageBackgrounds: Record<string, PageBackground>;
+  customEventTypes: CustomEventType[];
   isSampleData?: boolean;
 }

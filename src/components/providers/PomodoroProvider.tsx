@@ -43,6 +43,23 @@ export function PomodoroProvider({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<PomodoroPhase>('focus');
   const [isRunning, setIsRunning] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState((profile.pomodoro_focus_minutes || 25) * 60);
+
+  // Đồng bộ lại thời lượng mặc định khi dữ liệu hồ sơ từ Supabase nạp xong
+  useEffect(() => {
+    if (isRunning) return;
+    const f = profile.pomodoro_focus_minutes || 25;
+    const s = profile.pomodoro_short_break_minutes || 5;
+    const l = profile.pomodoro_long_break_minutes || 15;
+    setFocusMinutes(f);
+    setShortBreakMinutes(s);
+    setLongBreakMinutes(l);
+    setSecondsLeft((phase === 'focus' ? f : phase === 'short_break' ? s : l) * 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    profile.pomodoro_focus_minutes,
+    profile.pomodoro_short_break_minutes,
+    profile.pomodoro_long_break_minutes,
+  ]);
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [label, setLabel] = useState('Phiên tập trung');

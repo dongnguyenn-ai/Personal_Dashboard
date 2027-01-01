@@ -800,5 +800,6 @@ export function createSeedSnapshot(now: Date = new Date()): AppSnapshot {
     habits: sampleHabits,
     habitLogs: sampleHabitLogs,
     pageBackgrounds: {},
+    customEventTypes: [],
   };
 }

@@ -10,13 +10,17 @@ export interface ObsidianDailySnapshot {
   pomodoroSessions: PomodoroSession[];
 }
 
-const EVENT_TYPE_LABEL: Record<CalendarEvent['event_type'], string> = {
+const EVENT_TYPE_LABEL: Record<string, string> = {
   meditation: 'Tập thiền',
   workout: 'Tập thể dục',
   meal: 'Bữa ăn',
   fixed_schedule: 'Lịch cố định',
   self_study: 'Thời gian tự học',
   sleep: 'Giấc ngủ',
+  entertainment: 'Giải trí',
+  personal: 'Cá nhân',
+  work: 'Công việc',
+  social: 'Gặp gỡ',
 };
 
 function formatTime(iso: string): string {

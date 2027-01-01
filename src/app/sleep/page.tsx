@@ -15,9 +15,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Clock, Flame, Moon, Plus, Sparkles } from 'lucide-react';
+import { Clock, Flame, Moon, Sparkles } from 'lucide-react';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import { EventModal } from '@/components/calendar/EventModal';
+import { LiquidAddButton } from '@/components/ui/LiquidAddButton';
 import { YearHeatmap } from '@/components/ui/YearHeatmap';
 import { buildSleepYearData, computeSleepStats } from '@/lib/domain/sleep-analytics';
 import { SLEEP_QUALITY_META, getSleepDurationHours } from '@/lib/domain/sleep-classifier';
@@ -119,35 +120,25 @@ export default function SleepPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 sm:px-6">
       {/* Đầu trang */}
-      <div className="animate-fade-up flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-            <Moon className="h-5 w-5 text-indigo-500" />
-            Quản lý giấc ngủ
-          </h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Đồng bộ trực tiếp với các sự kiện Giấc ngủ trên Lịch trung tâm
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="animate-fade-up flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+          <Moon className="h-5 w-5 text-indigo-500" />
+          Giấc ngủ
+        </h1>
+        <div className="flex items-center gap-2">
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="rounded-lg border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium outline-none"
+            aria-label="Chọn năm"
+            className="rounded-xl border bg-[var(--surface)] px-3 py-1.5 text-xs font-medium outline-none"
           >
             {[currentYear - 1, currentYear, currentYear + 1].map((y) => (
               <option key={y} value={y}>
-                Năm {y}
+                {y}
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={openNewSleep}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-1.5 text-xs font-medium text-white shadow-xs transition hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> Ghi giấc ngủ
-          </button>
+          <LiquidAddButton onClick={openNewSleep} ariaLabel="Ghi giấc ngủ" />
         </div>
       </div>
 
@@ -205,16 +196,11 @@ export default function SleepPage() {
       {/* Bản đồ nhiệt 1 năm kiểu GitHub Contribution */}
       <section className="animate-fade-up rounded-2xl border bg-[var(--surface)] p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold">
-              Bản đồ nhiệt giấc ngủ năm {selectedYear}
-            </h2>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Lấy cảm hứng từ biểu đồ đóng góp GitHub · Bấm vào ô ngày để sửa hoặc ghi thêm giấc ngủ
-            </p>
-          </div>
+          <h2 className="text-sm font-semibold">
+            Bản đồ nhiệt giấc ngủ — {selectedYear}
+          </h2>
           <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-1 text-[11px] font-medium">
-            {yearSleepMap.size} đêm trong năm {selectedYear}
+            {yearSleepMap.size} đêm
           </span>
         </div>
 

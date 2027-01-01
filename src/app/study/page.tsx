@@ -8,10 +8,10 @@ import {
   Circle,
   GraduationCap,
   Pencil,
-  Plus,
   Trash2,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { LiquidAddButton } from '@/components/ui/LiquidAddButton';
 import { useAppData } from '@/components/providers/AppDataProvider';
 import type { Course, CourseDeadline, CourseStatus, DeadlineKind } from '@/types/database';
 import { cn } from '@/lib/utils';
@@ -144,29 +144,19 @@ export default function StudyPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Bảng điều khiển học tập</h1>
-          <p className="text-xs text-[var(--text-muted)]">
-            Tổng hợp môn học theo trạng thái, bài tập lớn, kỳ thi và các việc liên kết từ To-do
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight">Học tập</h1>
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => openNewDeadline()}
             disabled={courses.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border bg-[var(--surface)] px-3 py-2 text-xs font-medium hover:bg-[var(--surface-muted)] disabled:opacity-50"
+            title="Thêm Bài tập / Kỳ thi"
+            className="liquid-pill inline-flex h-11 items-center gap-1.5 rounded-2xl border bg-[var(--surface)] px-3.5 text-xs font-medium hover:bg-[var(--surface-muted)] disabled:opacity-50"
           >
-            <CalendarClock className="h-3.5 w-3.5" /> Thêm Bài tập / Kỳ thi
+            <CalendarClock className="h-4 w-4" />
           </button>
-          <button
-            type="button"
-            onClick={openNewCourse}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-medium text-white hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> Thêm môn học
-          </button>
+          <LiquidAddButton onClick={openNewCourse} ariaLabel="Thêm môn học" />
         </div>
       </div>
 

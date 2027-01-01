@@ -1,5 +1,6 @@
 import type {
   CalendarEvent,
+  EventRecurrence,
   Habit,
   MealDetails,
   PageBackground,
@@ -54,6 +55,8 @@ export interface CalendarEventMetadata {
   workout?: WorkoutDetails;
   sleep?: SleepDetails;
   linked_task_ids?: string[];
+  location?: string;
+  recurrence?: EventRecurrence | null;
 }
 
 export function buildEventMetadata(ev: CalendarEvent): CalendarEventMetadata {
@@ -63,6 +66,12 @@ export function buildEventMetadata(ev: CalendarEvent): CalendarEventMetadata {
   if (ev.sleep) meta.sleep = ev.sleep;
   if (Array.isArray(ev.linked_task_ids) && ev.linked_task_ids.length > 0) {
     meta.linked_task_ids = ev.linked_task_ids;
+  }
+  if (ev.location && ev.location.trim()) {
+    meta.location = ev.location.trim();
+  }
+  if (ev.recurrence && ev.recurrence.frequency !== 'none') {
+    meta.recurrence = ev.recurrence;
   }
   return meta;
 }
@@ -83,6 +92,8 @@ export function normalizeCalendarEventRow(
     icon: row.icon ?? null,
     color: row.color ?? null,
     reminders,
+    location: row.location ?? meta?.location,
+    recurrence: row.recurrence ?? meta?.recurrence ?? null,
     meal: row.meal ?? meta?.meal,
     workout: row.workout ?? meta?.workout,
     sleep: row.sleep ?? meta?.sleep,
