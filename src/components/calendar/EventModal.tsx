@@ -38,6 +38,7 @@ import {
   fromLocalDateTimeInputValue,
   getEventTypeConfig,
   isSafeHttpUrl,
+  orderEventTypeIds,
   toLocalDateTimeInputValue,
 } from '@/lib/utils';
 import {
@@ -306,6 +307,15 @@ export function EventModal({
   const activeTypeConfig = useMemo(
     () => getEventTypeConfig(eventType, customEventTypes, profile.event_type_colors),
     [eventType, customEventTypes, profile.event_type_colors]
+  );
+
+  const orderedTypeIds = useMemo(
+    () =>
+      orderEventTypeIds(
+        [...BUILTIN_EVENT_TYPES, ...customEventTypes.map((c) => c.id)],
+        profile.event_type_order
+      ),
+    [customEventTypes, profile.event_type_order]
   );
 
   const handleSelectType = (nextType: EventType) => {
@@ -635,64 +645,49 @@ export function EventModal({
         {/* Chọn loại sự kiện (10 loại có sẵn + tự tạo thêm) */}
         <div className="space-y-2">
           <div className="flex flex-wrap gap-1.5">
-            {BUILTIN_EVENT_TYPES.map((type) => {
-              const cfg = getEventTypeConfig(type);
-              const active = eventType === type;
+            {orderedTypeIds.map((typeId) => {
+              const cfg = getEventTypeConfig(typeId, customEventTypes, profile.event_type_colors);
+              const active = eventType === typeId;
+              const useCustomStyle = active && (cfg.hasCustomColor || cfg.isCustom);
               return (
                 <button
-                  key={type}
+                  key={typeId}
                   type="button"
-                  onClick={() => handleSelectType(type)}
+                  onClick={() => handleSelectType(typeId)}
+                  style={
+                    useCustomStyle
+                      ? { borderColor: cfg.hex, backgroundColor: `${cfg.hex}24` }
+                      : undefined
+                  }
                   className={`liquid-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
                     active
-                      ? `${cfg.cardClass} font-semibold shadow-xs`
+                      ? useCustomStyle
+                        ? 'font-semibold text-[var(--text)] shadow-xs'
+                        : `${cfg.cardClass} font-semibold shadow-xs`
                       : 'bg-[var(--surface-muted)]/50 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
                   }`}
                 >
-                  <span className={`h-2 w-2 rounded-full ${cfg.dotClass}`} />
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: cfg.hex }}
+                  />
                   {cfg.label}
-                </button>
-              );
-            })}
-
-            {customEventTypes.map((ct) => {
-              const active = eventType === ct.id;
-              return (
-                <span key={ct.id} className="inline-flex items-center">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectType(ct.id)}
-                    style={
-                      active
-                        ? { borderColor: ct.color, backgroundColor: `${ct.color}22`, color: ct.color }
-                        : undefined
-                    }
-                    className={`liquid-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${
-                      active
-                        ? 'font-semibold shadow-xs'
-                        : 'bg-[var(--surface-muted)]/50 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]'
-                    }`}
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{ backgroundColor: ct.color }}
-                    />
-                    {ct.label}
+                  {cfg.isCustom && (
                     <span
                       role="button"
                       tabIndex={0}
                       onClick={(e) => {
                         e.stopPropagation();
-                        deleteCustomEventType(ct.id);
-                        if (eventType === ct.id) setEventType('personal');
+                        deleteCustomEventType(typeId);
+                        if (eventType === typeId) setEventType('personal');
                       }}
                       className="ml-0.5 opacity-60 hover:text-rose-600 hover:opacity-100"
                       title="Xóa loại này"
                     >
                       <X className="h-3 w-3" />
                     </span>
-                  </button>
-                </span>
+                  )}
+                </button>
               );
             })}
 

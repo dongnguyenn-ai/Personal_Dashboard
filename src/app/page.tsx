@@ -88,6 +88,7 @@ interface CreateDragState {
   dayStr: string;
   pointerId: number;
   startY: number;
+  startRawMin: number;
   anchorMin: number;
   currentMin: number;
   active: boolean;
@@ -127,6 +128,7 @@ export default function CalendarPage() {
   const [draggingTypeId, setDraggingTypeId] = useState<string | null>(null);
   const [dragOverTypeId, setDragOverTypeId] = useState<string | null>(null);
   const suppressClickRef = useRef(false);
+  const suppressColumnClickRef = useRef(false);
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -404,9 +406,13 @@ export default function CalendarPage() {
       if (e.pointerId !== dragState.pointerId) return;
       if (dragState.active) {
         suppressClickRef.current = true;
+        suppressColumnClickRef.current = true;
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 120);
+        window.setTimeout(() => {
+          suppressColumnClickRef.current = false;
+        }, 200);
         const nextRange = computeDraggedEventRange(
           dragState.event.start_at,
           dragState.event.end_at,
@@ -454,6 +460,7 @@ export default function CalendarPage() {
       dayStr: formatLocalDateStr(day),
       pointerId: e.pointerId,
       startY: e.clientY,
+      startRawMin: rawMin,
       anchorMin: snapped,
       currentMin: snapped + 15,
       active: false,
@@ -467,7 +474,7 @@ export default function CalendarPage() {
       if (e.pointerId !== createDrag.pointerId) return;
       const dy = e.clientY - createDrag.startY;
       const moved = createDrag.active || Math.abs(dy) > 6;
-      const currentMin = createDrag.anchorMin + (dy / hourHeight) * 60;
+      const currentMin = createDrag.startRawMin + (dy / hourHeight) * 60;
       if (!moved) return;
       setCreateDrag((prev) => (prev ? { ...prev, active: true, currentMin } : null));
     };
@@ -480,6 +487,10 @@ export default function CalendarPage() {
         createDrag.currentMin,
         createDrag.active
       );
+      suppressColumnClickRef.current = true;
+      window.setTimeout(() => {
+        suppressColumnClickRef.current = false;
+      }, 200);
       setCreateDrag(null);
       openQuickAdd('self_study', range.start_at, createDrag.dayStr, range.end_at);
     };
@@ -495,7 +506,7 @@ export default function CalendarPage() {
   });
 
   const handleTouchTapColumn = (e: React.MouseEvent<HTMLDivElement>, day: Date) => {
-    if (e.target !== e.currentTarget || createDrag) return;
+    if (suppressColumnClickRef.current || e.target !== e.currentTarget || createDrag) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const rawMin = ((e.clientY - rect.top) / hourHeight) * 60;
     const range = computeDragCreateRange(day, rawMin, rawMin, false);
@@ -1211,7 +1222,7 @@ export default function CalendarPage() {
                                     )}
                                   </div>
                                 )}
-                                {height >= 56 && ev.location && (
+                                {height >= 50 && ev.location && (
                                   <div className="mt-0.5 hidden items-center gap-0.5 truncate text-[10px] opacity-80 sm:flex">
                                     <MapPin className="h-2.5 w-2.5 shrink-0" />
                                     <span className="truncate">{ev.location}</span>
